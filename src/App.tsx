@@ -1,3 +1,4 @@
+import { Routes, Route } from "react-router-dom";
 import { useTheme } from "./theme/useTheme";
 import { C } from "./theme/tokens";
 import { Header } from "./features/landing/Header";
@@ -9,8 +10,9 @@ import { MissionVision } from "./features/landing/MissionVision";
 import { Team } from "./features/landing/Team";
 import { Contact } from "./features/contact/Contact";
 import { Footer } from "./components/layout/Footer";
+import SystemApp from "./features/system/SystemApp";
 
-export default function App() {
+function LandingPage() {
   const { dark, toggle } = useTheme();
   return (
     <div className="min-h-screen font-sans" style={{ background: C.bg }}>
@@ -26,5 +28,14 @@ export default function App() {
       </main>
       <Footer />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/app/*" element={<SystemApp />} />
+    </Routes>
   );
 }

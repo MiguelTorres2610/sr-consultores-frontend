@@ -1,0 +1,2075 @@
+import { useState } from "react"
+import { motion } from "framer-motion"
+import Badge from "@/features/system/components/ui/Badge"
+import Button from "@/features/system/components/ui/Button"
+import Modal from "@/features/system/components/ui/Modal"
+import Avatar, { AvatarGroup } from "@/features/system/components/ui/Avatar"
+import ProgressBar from "@/features/system/components/ui/ProgressBar"
+import {
+  logEntries,
+  minutes,
+  emails,
+  documents,
+  meetings,
+  fieldVisits,
+  projects,
+  users,
+} from "@/features/system/data/mockData"
+
+const thCls =
+  "px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider"
+const tdCls = "px-4 py-3 text-sm text-slate-700"
+const inputCls =
+  "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400"
+
+// ===================== LOGS =====================
+export function Logs() {
+  const [showModal, setShowModal] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [filterProject, setFilterProject] = useState("all")
+  const [filterStatus, setFilterStatus] = useState("all")
+  const log = logEntries.find((l) => l.id === selected)
+
+  const filtered = logEntries.filter((l) => {
+    const mp = filterProject === "all" || l.project === filterProject
+    const ms = filterStatus === "all" || l.status === filterStatus
+    return mp && ms
+  })
+
+  if (selected && log) {
+    return <LogDetailPage log={log} onBack={() => setSelected(null)} />
+  }
+
+  return (
+    <PageShell
+      title="Bitácoras"
+      action="Crear bitácora"
+      onAction={() => setShowModal(true)}
+      extra={
+        <div className="flex gap-2">
+          <select
+            value={filterProject}
+            onChange={(e) => setFilterProject(e.target.value)}
+            className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
+          >
+            <option value="all">Todos los proyectos</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name.split(" ").slice(0, 3).join(" ")}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
+          >
+            <option value="all">Todos los estados</option>
+            <option value="generated">Generada</option>
+            <option value="signed">Firmada</option>
+          </select>
+        </div>
+      }
+    >
+      <div className="space-y-3">
+        {filtered.map((l) => {
+          const project = projects.find((p) => p.id === l.project)
+          return (
+            <div
+              key={l.id}
+              onClick={() => setSelected(l.id)}
+              className="bg-white rounded-xl border border-slate-100 p-5 hover:shadow-md transition-shadow cursor-pointer"
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div className="flex items-center gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <Badge status={l.status} size="sm" />
+                      {(l as any).reportNumber && (
+                        <span className="text-xs font-mono text-slate-400">
+                          {(l as any).reportNumber}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      {project?.name} · {l.date}
+                    </p>
+                  </div>
+                </div>
+                <Avatar userId={l.user} size="xs" showName />
+              </div>
+              <p className="text-sm text-slate-600 leading-relaxed line-clamp-2">
+                {l.content}
+              </p>
+              {(l as any).location && (
+                <p className="text-xs text-slate-400 mt-2">
+                  📍 {(l as any).location}
+                </p>
+              )}
+              <div className="flex items-center gap-3 mt-3">
+                {(l as any).generatedDoc && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-red-600 bg-red-50 px-2 py-0.5 rounded">
+                    PDF generada
+                  </span>
+                )}
+                {(l as any).signedDoc && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-green-600 bg-green-50 px-2 py-0.5 rounded">
+                    PDF firmada
+                  </span>
+                )}
+              </div>
+            </div>
+          )
+        })}
+        {filtered.length === 0 && (
+          <div className="py-12 text-center text-sm text-slate-400">
+            No hay bitácoras registradas.
+          </div>
+        )}
+      </div>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title="Crear bitácora"
+        size="lg"
+      >
+        <GlobalLogForm onClose={() => setShowModal(false)} />
+      </Modal>
+    </PageShell>
+  )
+}
+
+function LogDetailPage({ log, onBack }: { log: any onBack: () => void }) {
+  const [signed, setSigned] = useState(!!log.signedDoc)
+  const project = projects.find((p) => p.id === log.project)
+  return (
+    <div className="p-6 max-w-5xl mx-auto">
+      <button
+        onClick={onBack}
+        className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors"
+      >
+        <svg
+          className="w-3.5 h-3.5"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M15 19l-7-7 7-7"
+          />
+        </svg>
+        Bitácoras
+      </button>
+      <div className="bg-white rounded-xl border border-slate-100 p-6 mb-5">
+        <div className="flex items-start justify-between mb-4">
+          <div>
+            <h2 className="font-bold text-slate-800 text-xl mb-2">
+              Bitácora de visita de campo
+            </h2>
+            <div className="flex items-center gap-3">
+              <Badge status={signed ? "signed" : "generated"} />
+              {log.reportNumber && (
+                <span className="text-xs font-mono text-slate-400">
+                  {log.reportNumber}
+                </span>
+              )}
+              <span className="text-xs text-slate-400">
+                {project?.name} · {log.date}
+              </span>
+            </div>
+          </div>
+        </div>
+        {/* Progress flow */}
+        <div className="flex items-center gap-4 p-4 bg-slate-50 rounded-xl mt-4">
+          <div className={`flex items-center gap-2 text-sky-600`}>
+            <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold bg-sky-500">
+              1
+            </div>
+            <span className="text-xs font-semibold">Generada</span>
+          </div>
+          <div className="flex-1 h-0.5 bg-slate-200 relative">
+            <div
+              className="absolute left-0 top-0 h-full transition-all duration-500"
+              style={{ width: signed ? "100%" : "0%", background: "#16A34A" }}
+            />
+          </div>
+          <div
+            className={`flex items-center gap-2 ${
+              signed ? "text-green-600" : "text-slate-400"
+            }`}
+          >
+            <div
+              className={`w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold ${
+                signed ? "bg-green-500" : "bg-slate-200"
+              }`}
+            >
+              2
+            </div>
+            <span className="text-xs font-semibold">Firmada</span>
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 text-sm mb-3">
+              Información de la visita
+            </h3>
+            <dl className="space-y-2">
+              {[
+                ["Proyecto", project?.name],
+                ["Ubicación", log.location],
+                ["Reporte", log.reportNumber],
+                ["Fecha", log.date],
+                ["Hora inicio", log.startTime],
+                ["Hora fin", log.endTime],
+                ["Duración", log.duration],
+              ].map(([k, v]) => (
+                <div key={k} className="flex gap-3">
+                  <dt className="text-xs text-slate-400 w-28 shrink-0">{k}</dt>
+                  <dd className="text-xs font-medium text-slate-700">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 text-sm mb-3">
+              Detalles
+            </h3>
+            {[
+              ["Objetivo", log.objective],
+              ["Actividades", log.activities],
+              ["Observaciones", log.observations],
+            ].map(([k, v]) => (
+              <div key={k} className="mb-3 last:mb-0">
+                <p className="text-xs text-slate-400 mb-1">{k}</p>
+                <p className="text-sm text-slate-700 leading-relaxed">{v}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 text-sm mb-3">
+              Responsables
+            </h3>
+            <dl className="space-y-2">
+              {[
+                ["Ejecutó", log.executedBy],
+                ["Revisó", log.reviewedBy],
+                ["Consultor", log.consultantName],
+                ["Especialidad", log.specialty],
+                ["Elaborado por", log.elaboratedBy],
+              ].map(([k, v]) => (
+                <div key={k} className="flex gap-3">
+                  <dt className="text-xs text-slate-400 w-28 shrink-0">{k}</dt>
+                  <dd className="text-xs font-medium text-slate-700">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 text-sm mb-4">
+              Documentos
+            </h3>
+            <div className="space-y-3">
+              <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-lg border border-slate-100">
+                <div className="w-8 h-8 rounded-lg bg-red-50 flex items-center justify-center text-xs font-mono font-bold text-red-600">
+                  PDF
+                </div>
+                <div className="flex-1">
+                  <p className="text-xs font-medium text-slate-700">
+                    Bitácora generada
+                  </p>
+                  <p className="text-[10px] text-slate-400">
+                    {log.generatedDoc}
+                  </p>
+                </div>
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="sm">
+                    Ver
+                  </Button>
+                  <Button variant="ghost" size="sm">
+                    ↓
+                  </Button>
+                </div>
+              </div>
+              {signed && log.signedDoc ? (
+                <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-100">
+                  <div className="w-8 h-8 rounded-lg bg-green-100 flex items-center justify-center text-xs font-mono font-bold text-green-600">
+                    PDF
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-xs font-medium text-green-700">
+                      Bitácora firmada
+                    </p>
+                    <p className="text-[10px] text-green-500">
+                      {log.signedDoc}
+                    </p>
+                  </div>
+                  <div className="flex gap-1">
+                    <Button variant="ghost" size="sm">
+                      Ver
+                    </Button>
+                    <Button variant="ghost" size="sm">
+                      ↓
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setSigned(true)}
+                  className="w-full flex items-center gap-3 p-3 border-2 border-dashed border-slate-200 rounded-lg hover:border-sky-300 hover:bg-sky-50 transition-colors text-left"
+                >
+                  <svg
+                    className="w-5 h-5 text-slate-400"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+                    />
+                  </svg>
+                  <span className="text-xs text-slate-500 font-medium">
+                    Subir bitácora firmada
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function GlobalLogForm({ onClose }: { onClose: () => void }) {
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+    >
+      <LogSection title="Información del proyecto">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="col-span-2">
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Proyecto
+            </label>
+            <select className={inputCls}>
+              {projects.map((p) => (
+                <option key={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="col-span-2">
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Ubicación
+            </label>
+            <input className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Fecha
+            </label>
+            <input type="date" className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Número de reporte
+            </label>
+            <input className={inputCls} placeholder="BIT-2026-XXX" />
+          </div>
+        </div>
+      </LogSection>
+      <LogSection title="Horario">
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Hora inicio
+            </label>
+            <input type="time" className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Hora fin
+            </label>
+            <input type="time" className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Duración
+            </label>
+            <input className={inputCls} placeholder="3h 30min" />
+          </div>
+        </div>
+      </LogSection>
+      <LogSection title="Detalles de la visita">
+        {[
+          "Objetivo de la visita",
+          "Actividades realizadas",
+          "Observaciones y/o comentarios",
+        ].map((l) => (
+          <div key={l}>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {l}
+            </label>
+            <textarea rows={2} className={inputCls} />
+          </div>
+        ))}
+      </LogSection>
+      <LogSection title="Participantes">
+        <select className={inputCls} multiple>
+          {users.map((u) => (
+            <option key={u.id}>{u.name}</option>
+          ))}
+        </select>
+      </LogSection>
+      <LogSection title="Responsables">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Ejecutó
+            </label>
+            <input className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Revisó
+            </label>
+            <input className={inputCls} />
+          </div>
+        </div>
+      </LogSection>
+      <LogSection title="Datos del consultor">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Nombre del consultor
+            </label>
+            <input className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Especialidad
+            </label>
+            <input className={inputCls} />
+          </div>
+          <div className="col-span-2">
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Elaborado por
+            </label>
+            <input className={inputCls} />
+          </div>
+        </div>
+      </LogSection>
+      <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
+        <Button variant="secondary" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button type="submit">Generar bitácora</Button>
+      </div>
+    </form>
+  )
+}
+
+function LogSection({
+  title,
+  children,
+}: {
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <div>
+      <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-3 pb-2 border-b border-slate-100">
+        {title}
+      </h4>
+      <div className="space-y-3">{children}</div>
+    </div>
+  )
+}
+
+// ===================== MINUTES =====================
+export function Minutes() {
+  const [showModal, setShowModal] = useState(false)
+  return (
+    <PageShell
+      title="Actas"
+      action="Crear acta"
+      onAction={() => setShowModal(true)}
+    >
+      <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
+        <table className="w-full">
+          <thead className="border-b border-slate-100 bg-slate-50">
+            <tr>
+              {["Fecha", "Proyecto", "Responsable", "Descripción", ""].map(
+                (h) => (
+                  <th key={h} className={thCls}>
+                    {h}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-50">
+            {minutes.map((m) => {
+              const project = projects.find((p) => p.id === m.project)
+              return (
+                <tr
+                  key={m.id}
+                  className="hover:bg-slate-50/50 transition-colors"
+                >
+                  <td className={`${tdCls} text-slate-400 whitespace-nowrap`}>
+                    {m.date}
+                  </td>
+                  <td className={tdCls}>
+                    <span className="text-xs">{project?.name}</span>
+                  </td>
+                  <td className={tdCls}>
+                    <Avatar userId={m.responsible} size="xs" showName />
+                  </td>
+                  <td className={tdCls}>
+                    <span className="line-clamp-2 text-slate-600">
+                      {m.description}
+                    </span>
+                  </td>
+                  <td className={tdCls}>
+                    <Button variant="ghost" size="sm">
+                      Ver
+                    </Button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title="Crear acta"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setShowModal(false)
+          }}
+        >
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto
+            </label>
+            <select className={inputCls}>
+              {projects.map((p) => (
+                <option key={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Fecha
+            </label>
+            <input type="date" className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Descripción
+            </label>
+            <textarea rows={5} className={inputCls} />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Crear</Button>
+          </div>
+        </form>
+      </Modal>
+    </PageShell>
+  )
+}
+
+// ===================== EMAILS =====================
+export function Emails() {
+  const [showModal, setShowModal] = useState(false)
+  return (
+    <PageShell
+      title="Correos y documentación recibida"
+      action="Registrar correo"
+      onAction={() => setShowModal(true)}
+    >
+      <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
+        <table className="w-full">
+          <thead className="border-b border-slate-100 bg-slate-50">
+            <tr>
+              {["Remitente", "Destinatario", "Asunto", "Proyecto", "Fecha"].map(
+                (h) => (
+                  <th key={h} className={thCls}>
+                    {h}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-50">
+            {emails.map((e) => {
+              const project = projects.find((p) => p.id === e.project)
+              return (
+                <tr
+                  key={e.id}
+                  className="hover:bg-slate-50/50 cursor-pointer transition-colors"
+                >
+                  <td className={tdCls}>
+                    <span className="font-medium">{e.sender}</span>
+                  </td>
+                  <td className={`${tdCls} text-slate-400`}>{e.recipient}</td>
+                  <td className={tdCls}>{e.subject}</td>
+                  <td className={tdCls}>
+                    <span className="text-xs text-slate-400">
+                      {project?.name}
+                    </span>
+                  </td>
+                  <td className={`${tdCls} text-slate-400`}>{e.date}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title="Registrar correo"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setShowModal(false)
+          }}
+        >
+          {["Remitente", "Destinatario", "Asunto"].map((l) => (
+            <div key={l}>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                {l}
+              </label>
+              <input className={inputCls} />
+            </div>
+          ))}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto
+            </label>
+            <select className={inputCls}>
+              {projects.map((p) => (
+                <option key={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Fecha
+            </label>
+            <input type="date" className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Descripción
+            </label>
+            <textarea rows={3} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Adjunto (opcional)
+            </label>
+            <input
+              type="file"
+              className="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-sky-50 file:text-sky-600"
+            />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Registrar</Button>
+          </div>
+        </form>
+      </Modal>
+    </PageShell>
+  )
+}
+
+// ===================== FILES =====================
+const FILE_TYPES_FILTER = [
+  "Todos",
+  "PDF",
+  "DOCX",
+  "XLSX",
+  "DWG",
+  "JPG",
+  "PNG",
+  "Otro",
+]
+
+export function Files() {
+  const [viewMode, setViewMode] = useState<"table" | "cards">("table")
+  const [showModal, setShowModal] = useState(false)
+  const [filterProject, setFilterProject] = useState("all")
+  const [filterType, setFilterType] = useState("Todos")
+
+  const filtered = documents.filter((d) => {
+    const mp = filterProject === "all" || d.project === filterProject
+    const mt = filterType === "Todos" || d.type === filterType
+    return mp && mt
+  })
+
+  return (
+    <PageShell
+      title="Archivos"
+      action="Subir archivo"
+      onAction={() => setShowModal(true)}
+      extra={
+        <div className="flex items-center gap-2">
+          <select
+            value={filterProject}
+            onChange={(e) => setFilterProject(e.target.value)}
+            className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
+          >
+            <option value="all">Todos los proyectos</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name.split(" ").slice(0, 3).join(" ")}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+            className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
+          >
+            {FILE_TYPES_FILTER.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+          <div className="flex gap-1">
+            {(["table", "cards"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setViewMode(v)}
+                className={`px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${
+                  viewMode === v
+                    ? "bg-sky-500 text-white"
+                    : "bg-white border border-slate-200 text-slate-600"
+                }`}
+              >
+                {v === "table" ? "Tabla" : "Cards"}
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      {viewMode === "table" ? (
+        <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
+          <table className="w-full">
+            <thead className="border-b border-slate-100 bg-slate-50">
+              <tr>
+                {[
+                  "Nombre",
+                  "Tipo",
+                  "Proyecto",
+                  "Fecha",
+                  "Usuario",
+                  "Tamaño",
+                  "",
+                ].map((h) => (
+                  <th key={h} className={thCls}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {filtered.map((d) => {
+                const project = projects.find((p) => p.id === d.project)
+                return (
+                  <tr
+                    key={d.id}
+                    className="hover:bg-slate-50/50 transition-colors"
+                  >
+                    <td className={tdCls}>
+                      <span className="font-medium">{d.name}</span>
+                    </td>
+                    <td className={tdCls}>
+                      <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded">
+                        {d.type}
+                      </span>
+                    </td>
+                    <td className={tdCls}>
+                      <span className="text-xs text-slate-400">
+                        {project?.name}
+                      </span>
+                    </td>
+                    <td className={`${tdCls} text-slate-400`}>{d.date}</td>
+                    <td className={tdCls}>
+                      <Avatar userId={d.user} size="xs" showName />
+                    </td>
+                    <td className={`${tdCls} text-slate-400`}>{d.size}</td>
+                    <td className={tdCls}>
+                      <button className="text-sky-500 hover:underline text-xs">
+                        Descargar
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+              {filtered.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="py-10 text-center text-sm text-slate-400"
+                  >
+                    No hay archivos con los filtros seleccionados.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filtered.map((d) => (
+            <div
+              key={d.id}
+              className="bg-white rounded-xl border border-slate-100 p-4 hover:shadow-md transition-shadow cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-sm font-mono font-bold text-slate-500 mb-3">
+                {d.type}
+              </div>
+              <p className="text-sm font-medium text-slate-700 mb-1 line-clamp-2">
+                {d.name}
+              </p>
+              <p className="text-xs text-slate-400 mb-2">
+                {d.date} · {d.size}
+              </p>
+              <Badge status={d.status} size="sm" />
+            </div>
+          ))}
+          {filtered.length === 0 && (
+            <div className="col-span-4 py-10 text-center text-sm text-slate-400">
+              No hay archivos con los filtros seleccionados.
+            </div>
+          )}
+        </div>
+      )}
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title="Subir archivo"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setShowModal(false)
+          }}
+        >
+          {["Nombre", "Descripción"].map((l) => (
+            <div key={l}>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                {l}
+              </label>
+              <input className={inputCls} />
+            </div>
+          ))}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto
+            </label>
+            <select className={inputCls}>
+              {projects.map((p) => (
+                <option key={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Tipo de archivo
+            </label>
+            <select className={inputCls}>
+              {FILE_TYPES_FILTER.filter((t) => t !== "Todos").map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Archivo
+            </label>
+            <input
+              type="file"
+              className="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-sky-50 file:text-sky-600"
+            />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Subir</Button>
+          </div>
+        </form>
+      </Modal>
+    </PageShell>
+  )
+}
+
+// ===================== MEETINGS =====================
+export function Meetings() {
+  const [showModal, setShowModal] = useState(false)
+  return (
+    <PageShell
+      title="Reuniones"
+      action="Registrar reunión"
+      onAction={() => setShowModal(true)}
+    >
+      <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
+        <table className="w-full">
+          <thead className="border-b border-slate-100 bg-slate-50">
+            <tr>
+              {[
+                "Fecha",
+                "Hora",
+                "Tema",
+                "Proyecto",
+                "Lugar",
+                "Participantes",
+              ].map((h) => (
+                <th key={h} className={thCls}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-50">
+            {meetings
+              .filter((m) => m.type === "meeting")
+              .map((m) => {
+                const project = projects.find((p) => p.id === m.project)
+                return (
+                  <tr
+                    key={m.id}
+                    className="hover:bg-slate-50/50 transition-colors"
+                  >
+                    <td className={`${tdCls} text-slate-400`}>{m.date}</td>
+                    <td className={tdCls}>{m.time}</td>
+                    <td className={tdCls}>
+                      <span className="font-medium">{m.topic}</span>
+                    </td>
+                    <td className={tdCls}>
+                      <span className="text-xs text-slate-400">
+                        {project?.name}
+                      </span>
+                    </td>
+                    <td className={`${tdCls} text-slate-400`}>{m.location}</td>
+                    <td className={tdCls}>
+                      <AvatarGroup userIds={m.participants} />
+                    </td>
+                  </tr>
+                )
+              })}
+          </tbody>
+        </table>
+      </div>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title="Programar reunión"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setShowModal(false)
+          }}
+        >
+          {["Tema", "Lugar"].map((l) => (
+            <div key={l}>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                {l}
+              </label>
+              <input className={inputCls} />
+            </div>
+          ))}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto
+            </label>
+            <select className={inputCls}>
+              {projects.map((p) => (
+                <option key={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                Fecha
+              </label>
+              <input type="date" className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                Hora
+              </label>
+              <input type="time" className={inputCls} />
+            </div>
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Programar</Button>
+          </div>
+        </form>
+      </Modal>
+    </PageShell>
+  )
+}
+
+// ===================== FIELD VISITS =====================
+export function FieldVisits() {
+  const [selected, setSelected] = useState<string | null>(null)
+  const [showModal, setShowModal] = useState(false)
+  const visit = fieldVisits.find((v) => v.id === selected)
+
+  if (selected && visit) {
+    const project = projects.find((p) => p.id === visit.project)
+    return (
+      <div className="p-6 max-w-5xl mx-auto">
+        <button
+          onClick={() => setSelected(null)}
+          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors"
+        >
+          <svg
+            className="w-3.5 h-3.5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M15 19l-7-7 7-7"
+            />
+          </svg>
+          Visitas de campo
+        </button>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="space-y-5">
+            <div className="bg-white rounded-xl border border-slate-100 p-6">
+              <h2 className="font-bold text-slate-800 text-lg mb-4">
+                {visit.location}
+              </h2>
+              <dl className="space-y-3 text-sm">
+                {[
+                  ["Fecha", visit.date],
+                  ["Proyecto", project?.name],
+                  ["Objetivo", visit.objective],
+                  [
+                    "Responsable",
+                    users.find((u) => u.id === visit.responsible)?.name,
+                  ],
+                ].map(([k, v]) => (
+                  <div key={k as string} className="flex gap-3">
+                    <dt className="text-slate-400 w-24 shrink-0 text-xs">
+                      {k}
+                    </dt>
+                    <dd className="text-slate-700 font-medium text-sm">
+                      {v as string}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-100 p-5">
+              <h3 className="font-semibold text-slate-700 mb-2 text-sm">
+                Observaciones
+              </h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                {visit.observations}
+              </p>
+            </div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold text-slate-700 text-sm">
+                Fotografías ({visit.photos})
+              </h3>
+              <Button size="sm">Agregar fotografías</Button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {Array.from({ length: visit.photos }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="aspect-square rounded-lg overflow-hidden hover:opacity-90 transition-opacity cursor-pointer bg-slate-100"
+                  style={{
+                    backgroundImage: `url(https://images.unsplash.com/photo-${["1504307651254-35680f356dfd", "1590859808308-3d2d9c515b1a", "1503387762-592deb58ef4e", "1541888946425-d81bb19240f5", "1556909114-f6e7ad7d3136", "1517581177682-a085bb7ffb38", "1469571486292-0ba58a3f068b", "1531496730074-83b2ff8e8c44", "1523413555510-a5d958f01b3c", "1543674892-7d64994d60e1", "1558618666-fcd25c85cd64", "1504307651254-35680f356dfd"][idx % 12]}?w=150&h=150&fit=crop&auto=format)`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <PageShell
+      title="Visitas de campo"
+      action="Registrar visita"
+      onAction={() => setShowModal(true)}
+    >
+      <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
+        <table className="w-full">
+          <thead className="border-b border-slate-100 bg-slate-50">
+            <tr>
+              {[
+                "Fecha",
+                "Lugar",
+                "Proyecto",
+                "Objetivo",
+                "Responsable",
+                "Fotos",
+                "",
+              ].map((h) => (
+                <th key={h} className={thCls}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-50">
+            {fieldVisits.map((v) => {
+              const project = projects.find((p) => p.id === v.project)
+              return (
+                <tr
+                  key={v.id}
+                  onClick={() => setSelected(v.id)}
+                  className="hover:bg-slate-50/50 cursor-pointer transition-colors"
+                >
+                  <td className={`${tdCls} text-slate-400`}>{v.date}</td>
+                  <td className={tdCls}>
+                    <span className="font-medium">{v.location}</span>
+                  </td>
+                  <td className={tdCls}>
+                    <span className="text-xs text-slate-400">
+                      {project?.name}
+                    </span>
+                  </td>
+                  <td className={tdCls}>
+                    <span className="line-clamp-1">{v.objective}</span>
+                  </td>
+                  <td className={tdCls}>
+                    <Avatar userId={v.responsible} size="xs" showName />
+                  </td>
+                  <td className={tdCls}>
+                    <span className="text-xs text-slate-400">{v.photos}</span>
+                  </td>
+                  <td className={tdCls}>
+                    <Button variant="ghost" size="sm">
+                      Ver detalle
+                    </Button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title="Registrar visita de campo"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setShowModal(false)
+          }}
+        >
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto
+            </label>
+            <select className={inputCls}>
+              {projects.map((p) => (
+                <option key={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          {["Lugar", "Objetivo"].map((l) => (
+            <div key={l}>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                {l}
+              </label>
+              <input className={inputCls} />
+            </div>
+          ))}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Fecha
+            </label>
+            <input type="date" className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Observaciones
+            </label>
+            <textarea rows={3} className={inputCls} />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Registrar</Button>
+          </div>
+        </form>
+      </Modal>
+    </PageShell>
+  )
+}
+
+// ===================== USERS =====================
+export function Users() {
+  const [showModal, setShowModal] = useState(false)
+  return (
+    <PageShell
+      title="Usuarios"
+      action="Nuevo usuario"
+      onAction={() => setShowModal(true)}
+    >
+      <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
+        <table className="w-full">
+          <thead className="border-b border-slate-100 bg-slate-50">
+            <tr>
+              {["Usuario", "Email", "Rol", "Estado", ""].map((h) => (
+                <th key={h} className={thCls}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-50">
+            {users.map((u) => (
+              <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
+                <td className={tdCls}>
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                      style={{ background: u.color }}
+                    >
+                      {u.avatar}
+                    </div>
+                    <span className="font-medium">{u.name}</span>
+                  </div>
+                </td>
+                <td className={`${tdCls} text-slate-400`}>{u.email}</td>
+                <td className={tdCls}>
+                  <span className="text-xs">{u.role}</span>
+                </td>
+                <td className={tdCls}>
+                  <Badge
+                    status={u.status === "active" ? "active" : "paused"}
+                    size="sm"
+                  />
+                </td>
+                <td className={tdCls}>
+                  <Button variant="ghost" size="sm">
+                    Editar
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title="Nuevo usuario"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setShowModal(false)
+          }}
+        >
+          {["Nombre completo", "Correo electrónico"].map((l) => (
+            <div key={l}>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                {l}
+              </label>
+              <input className={inputCls} />
+            </div>
+          ))}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Rol
+            </label>
+            <select className={inputCls}>
+              <option>Administrador</option>
+              <option>Gerente de Proyecto</option>
+              <option>Consultor</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Estado
+            </label>
+            <select className={inputCls}>
+              <option>Activo</option>
+              <option>Inactivo</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => setShowModal(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit">Crear usuario</Button>
+          </div>
+        </form>
+      </Modal>
+    </PageShell>
+  )
+}
+
+// ===================== ROLES =====================
+const ALL_PERMS = [
+  "Ver proyectos",
+  "Crear proyectos",
+  "Editar proyectos",
+  "Eliminar proyectos",
+  "Ver tareas",
+  "Crear tareas",
+  "Asignar tareas",
+  "Editar tareas",
+  "Ver informes",
+  "Crear informes",
+  "Revisar informes",
+  "Aprobar informes",
+  "Gestionar documentos",
+  "Ver bitácoras",
+  "Crear bitácoras",
+  "Ver reuniones",
+  "Crear reuniones",
+  "Ver visitas",
+  "Crear visitas",
+  "Ver correos",
+  "Registrar correos",
+  "Gestionar usuarios",
+  "Gestionar roles",
+  "Configuración",
+]
+
+import { roles } from "@/features/system/data/mockData"
+export function Roles() {
+  const [selected, setSelected] = useState<string | null>(null)
+  const role = roles.find((r) => r.id === selected)
+
+  if (selected && role) {
+    return (
+      <div className="p-6 max-w-5xl mx-auto">
+        <button
+          onClick={() => setSelected(null)}
+          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors"
+        >
+          <svg
+            className="w-3.5 h-3.5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M15 19l-7-7 7-7"
+            />
+          </svg>
+          Roles y permisos
+        </button>
+        <div className="bg-white rounded-xl border border-slate-100 p-6 mb-5">
+          <div className="flex items-center justify-between mb-1">
+            <h2 className="text-lg font-bold text-slate-800">{role.name}</h2>
+            <Button variant="secondary" size="sm">
+              Editar rol
+            </Button>
+          </div>
+          <p className="text-sm text-slate-500">{role.description}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-100 p-5">
+          <h3 className="font-semibold text-slate-700 mb-4 text-sm">
+            Matriz de permisos
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {ALL_PERMS.map((perm) => {
+              const granted = (role.perms as any)[perm] ?? false
+              return (
+                <div
+                  key={perm}
+                  className={`flex items-center justify-between px-4 py-2.5 rounded-lg border ${
+                    granted
+                      ? "bg-green-50 border-green-100"
+                      : "bg-slate-50 border-slate-100"
+                  }`}
+                >
+                  <span
+                    className={`text-sm ${
+                      granted ? "text-green-700" : "text-slate-400"
+                    }`}
+                  >
+                    {perm}
+                  </span>
+                  <div
+                    className={`w-5 h-5 rounded-full flex items-center justify-center ${
+                      granted ? "bg-green-500" : "bg-slate-200"
+                    }`}
+                  >
+                    {granted ? (
+                      <svg
+                        className="w-3 h-3 text-white"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={3}
+                          d="M5 13l4 4L19 7"
+                        />
+                      </svg>
+                    ) : (
+                      <svg
+                        className="w-3 h-3 text-slate-400"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={3}
+                          d="M6 18L18 6M6 6l12 12"
+                        />
+                      </svg>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <PageShell title="Roles y permisos" action="Nuevo rol" onAction={() => {}}>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {roles.map((r) => (
+          <motion.div
+            key={r.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            onClick={() => setSelected(r.id)}
+            className="bg-white rounded-xl border border-slate-100 p-5 hover:shadow-md transition-shadow cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-lg mb-4">
+              🛡
+            </div>
+            <h3 className="font-semibold text-slate-800 mb-1">{r.name}</h3>
+            <p className="text-xs text-slate-400 mb-3">{r.description}</p>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-500">
+                {r.permissions} permisos activos
+              </span>
+              <svg
+                className="w-4 h-4 text-slate-300"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M9 5l7 7-7 7"
+                />
+              </svg>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </PageShell>
+  )
+}
+
+// ===================== WORKLOAD =====================
+export function Workload() {
+  const userTasks = users.slice(0, 4).map((u) => {
+    const assigned = tasks.filter((t) => t.assignee === u.id)
+    return {
+      user: u,
+      total: assigned.length,
+      pending: assigned.filter((t) => t.status === "pending").length,
+      inProgress: assigned.filter(
+        (t) => t.status === "in_progress" || t.status === "review",
+      ).length,
+      completed: assigned.filter((t) => t.status === "completed").length,
+    }
+  })
+
+  return (
+    <div className="p-6 max-w-5xl mx-auto space-y-5">
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <h1 className="text-xl font-bold text-slate-800">Carga de trabajo</h1>
+          <p className="text-sm text-slate-400 mt-0.5">
+            Distribución de tareas por colaborador
+          </p>
+        </div>
+      </div>
+      <div className="space-y-4">
+        {userTasks.map((ut, i) => (
+          <motion.div
+            key={ut.user.id}
+            initial={{ opacity: 0, x: -16 }}
+            animate={{ opacity: 1, x: 0, transition: { delay: i * 0.08 } }}
+            className="bg-white rounded-xl border border-slate-100 p-5 shadow-sm"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold"
+                  style={{ background: ut.user.color }}
+                >
+                  {ut.user.avatar}
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-800">{ut.user.name}</p>
+                  <p className="text-xs text-slate-400">{ut.user.role}</p>
+                </div>
+              </div>
+              <span className="text-sm font-bold text-slate-700">
+                {ut.total} tareas
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-4 mb-4">
+              {[
+                { label: "Pendiente", val: ut.pending, color: "#94A3B8" },
+                { label: "En progreso", val: ut.inProgress, color: "#0EA5E9" },
+                { label: "Completadas", val: ut.completed, color: "#16A34A" },
+              ].map((s) => (
+                <div
+                  key={s.label}
+                  className="text-center p-3 rounded-lg bg-slate-50"
+                >
+                  <p className="text-xl font-bold" style={{ color: s.color }}>
+                    {s.val}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-0.5">{s.label}</p>
+                </div>
+              ))}
+            </div>
+            <div>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-slate-400">Completado</span>
+                <span className="font-medium text-slate-700">
+                  {ut.total ? Math.round((ut.completed / ut.total) * 100) : 0}%
+                </span>
+              </div>
+              <ProgressBar
+                value={
+                  ut.total ? Math.round((ut.completed / ut.total) * 100) : 0
+                }
+                color={ut.user.color}
+              />
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ===================== ANALYTICS =====================
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+} from "recharts"
+import { tasks, reports as reportsList } from "@/features/system/data/mockData"
+
+export function Analytics() {
+  const [compareProject, setCompareProject] = useState("all")
+
+  const tasksByStatus = [
+    {
+      name: "Asignada",
+      value: tasks.filter((t) => t.status === "assigned").length,
+      color: "#94A3B8",
+    },
+    {
+      name: "Activa",
+      value: tasks.filter((t) => t.status === "active_task").length,
+      color: "#6366F1",
+    },
+    {
+      name: "En progreso",
+      value: tasks.filter((t) => t.status === "in_progress").length,
+      color: "#0EA5E9",
+    },
+    {
+      name: "En revisión",
+      value: tasks.filter((t) => t.status === "review").length,
+      color: "#8B5CF6",
+    },
+    {
+      name: "Finalizada",
+      value: tasks.filter((t) => t.status === "finished").length,
+      color: "#16A34A",
+    },
+    {
+      name: "Atrasada",
+      value: tasks.filter((t) => t.status === "overdue").length,
+      color: "#DC2626",
+    },
+  ].filter((s) => s.value > 0)
+
+  const tasksByProject = projects.slice(0, 4).map((p) => ({
+    name: p.name.split(" ").slice(0, 2).join(" "),
+    total: tasks.filter((t) => t.project === p.id).length,
+    completadas: tasks.filter(
+      (t) =>
+        t.project === p.id &&
+        (t.status === "finished" || t.status === "completed"),
+    ).length,
+  }))
+
+  // Meetings vs visits comparison by project
+  const comparisonData = projects
+    .map((p) => ({
+      id: p.id,
+      name: p.name.split(" ").slice(0, 2).join(" "),
+      reuniones: meetings.filter(
+        (m) => m.type === "meeting" && m.project === p.id,
+      ).length,
+      visitas: fieldVisits.filter((v) => v.project === p.id).length,
+    }))
+    .filter((d) => compareProject === "all" || d.id === compareProject)
+
+  return (
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <h1 className="text-xl font-bold text-slate-800">
+        Reportes administrativos
+      </h1>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-xl border border-slate-100 p-5 shadow-sm">
+          <h3 className="font-semibold text-slate-700 mb-4 text-sm">
+            Tareas por estado
+          </h3>
+          <div className="flex items-center gap-6">
+            <ResponsiveContainer width={160} height={160}>
+              <PieChart>
+                <Pie
+                  data={tasksByStatus}
+                  dataKey="value"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={45}
+                  outerRadius={70}
+                >
+                  {tasksByStatus.map((entry, i) => (
+                    <Cell key={i} fill={entry.color} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="space-y-2 flex-1">
+              {tasksByStatus.map((s) => (
+                <div key={s.name} className="flex items-center gap-2">
+                  <div
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ background: s.color }}
+                  />
+                  <span className="text-xs text-slate-600 flex-1">
+                    {s.name}
+                  </span>
+                  <span className="text-xs font-bold text-slate-800">
+                    {s.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-100 p-5 shadow-sm">
+          <h3 className="font-semibold text-slate-700 mb-4 text-sm">
+            Tareas por proyecto
+          </h3>
+          <ResponsiveContainer width="100%" height={180}>
+            <BarChart data={tasksByProject} barSize={10}>
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 10, fill: "#94A3B8" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis hide />
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+              <Bar
+                dataKey="total"
+                name="Total"
+                fill="#E2E8F0"
+                radius={[4, 4, 0, 0]}
+              />
+              <Bar
+                dataKey="completadas"
+                name="Completadas"
+                fill="#0EA5E9"
+                radius={[4, 4, 0, 0]}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        {/* NEW: Meetings vs Visits comparison chart */}
+        <div className="bg-white rounded-xl border border-slate-100 p-5 shadow-sm lg:col-span-2">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="font-semibold text-slate-700 text-sm">
+                Comparar proyectos: Reuniones vs Visitas
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Distribución de actividades por proyecto
+              </p>
+            </div>
+            <select
+              value={compareProject}
+              onChange={(e) => setCompareProject(e.target.value)}
+              className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
+            >
+              <option value="all">Todos los proyectos</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name.split(" ").slice(0, 3).join(" ")}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-4 mb-4">
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <div className="w-3 h-3 rounded-sm bg-sky-400" />
+              Reuniones
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <div className="w-3 h-3 rounded-sm bg-amber-400" />
+              Visitas de campo
+            </div>
+          </div>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={comparisonData} barSize={16} barCategoryGap="30%">
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 11, fill: "#64748B" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                allowDecimals={false}
+                tick={{ fontSize: 10, fill: "#94A3B8" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                contentStyle={{
+                  fontSize: 12,
+                  borderRadius: 8,
+                  border: "1px solid #E2E8F0",
+                }}
+              />
+              <Bar
+                dataKey="reuniones"
+                name="Reuniones"
+                fill="#0EA5E9"
+                radius={[4, 4, 0, 0]}
+              />
+              <Bar
+                dataKey="visitas"
+                name="Visitas"
+                fill="#F59E0B"
+                radius={[4, 4, 0, 0]}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+          {/* Summary numbers below chart */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-50">
+            {comparisonData.map((d) => (
+              <div
+                key={d.id}
+                className="text-center p-3 rounded-lg bg-slate-50"
+              >
+                <p className="text-xs font-medium text-slate-600 mb-2 truncate">
+                  {d.name}
+                </p>
+                <div className="flex justify-center gap-3">
+                  <div>
+                    <p className="text-lg font-bold text-sky-500">
+                      {d.reuniones}
+                    </p>
+                    <p className="text-[10px] text-slate-400">Reun.</p>
+                  </div>
+                  <div className="w-px bg-slate-200" />
+                  <div>
+                    <p className="text-lg font-bold text-amber-500">
+                      {d.visitas}
+                    </p>
+                    <p className="text-[10px] text-slate-400">Vis.</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-100 p-5 shadow-sm">
+          <h3 className="font-semibold text-slate-700 mb-4 text-sm">
+            Progreso de proyectos
+          </h3>
+          <div className="space-y-4">
+            {projects
+              .filter((p) => p.status !== "completed")
+              .map((p) => (
+                <div key={p.id}>
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-slate-600 font-medium">
+                      {p.name.split(" ").slice(0, 3).join(" ")}
+                    </span>
+                    <span className="text-slate-400">{p.progress}%</span>
+                  </div>
+                  <ProgressBar value={p.progress} color={p.color} size="sm" />
+                </div>
+              ))}
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-100 p-5 shadow-sm">
+          <h3 className="font-semibold text-slate-700 mb-4 text-sm">
+            Resumen de actividades
+          </h3>
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              {
+                label: "Reuniones programadas",
+                val: meetings.filter((m) => m.type === "meeting").length,
+                icon: "👥",
+                color: "bg-sky-50 text-sky-700",
+              },
+              {
+                label: "Visitas de campo",
+                val: fieldVisits.length,
+                icon: "🗺",
+                color: "bg-amber-50 text-amber-700",
+              },
+              {
+                label: "Informes en revisión",
+                val: reportsList.filter(
+                  (r) => r.status === "review" || r.status === "in_review",
+                ).length,
+                icon: "📋",
+                color: "bg-purple-50 text-purple-700",
+              },
+              {
+                label: "Tareas activas",
+                val: tasks.filter(
+                  (t) => t.status !== "finished" && t.status !== "completed",
+                ).length,
+                icon: "⚡",
+                color: "bg-green-50 text-green-700",
+              },
+            ].map((s) => (
+              <div key={s.label} className={`rounded-xl p-4 ${s.color}`}>
+                <div className="text-2xl mb-1">{s.icon}</div>
+                <div className="text-2xl font-bold">{s.val}</div>
+                <div className="text-xs mt-0.5 opacity-80">{s.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ===================== SETTINGS =====================
+export function Settings() {
+  const [activeTab, setActiveTab] = useState("Perfil")
+  const tabs = ["Perfil", "Preferencias", "Notificaciones"]
+  return (
+    <div className="p-6 max-w-3xl mx-auto">
+      <h1 className="text-xl font-bold text-slate-800 mb-5">Configuración</h1>
+      <div className="flex gap-0 border-b border-slate-200 mb-6">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            onClick={() => setActiveTab(t)}
+            className={`px-5 py-2.5 text-sm font-medium border-b-2 transition-all ${
+              activeTab === t
+                ? "border-sky-500 text-sky-600"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {activeTab === "Perfil" && (
+        <div className="bg-white rounded-xl border border-slate-100 p-6 space-y-5">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-full bg-sky-500 flex items-center justify-center text-white text-xl font-bold">
+              CM
+            </div>
+            <div>
+              <p className="font-semibold text-slate-800">Carlos Martínez</p>
+              <p className="text-sm text-slate-400">Gerente de Proyecto</p>
+              <button className="text-xs text-sky-500 hover:underline mt-1">
+                Cambiar foto
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            {[
+              ["Nombre completo", "Carlos Martínez"],
+              ["Correo electrónico", "carlos@srconsultores.com"],
+              ["Cargo", "Gerente de Proyecto"],
+              ["Teléfono", "+52 55 1234 5678"],
+            ].map(([l, v]) => (
+              <div key={l}>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  {l}
+                </label>
+                <input defaultValue={v as string} className={inputCls} />
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end">
+            <Button>Guardar cambios</Button>
+          </div>
+        </div>
+      )}
+      {activeTab === "Preferencias" && (
+        <div className="bg-white rounded-xl border border-slate-100 p-6 space-y-4">
+          {[
+            ["Idioma del sistema", "Español"],
+            ["Zona horaria", "América/Mexico_City"],
+            ["Formato de fecha", "DD/MM/AAAA"],
+          ].map(([l, v]) => (
+            <div key={l}>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                {l}
+              </label>
+              <select className={inputCls} defaultValue={v as string}>
+                <option>{v as string}</option>
+              </select>
+            </div>
+          ))}
+          <div className="flex justify-end">
+            <Button>Guardar</Button>
+          </div>
+        </div>
+      )}
+      {activeTab === "Notificaciones" && (
+        <div className="bg-white rounded-xl border border-slate-100 p-6 space-y-4">
+          {[
+            ["Tareas asignadas", true],
+            ["Comentarios en tareas", true],
+            ["Informes para revisar", true],
+            ["Reuniones programadas", false],
+            ["Resumen semanal", false],
+          ].map(([l, def]) => (
+            <div
+              key={l as string}
+              className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0"
+            >
+              <span className="text-sm text-slate-700">{l as string}</span>
+              <button
+                className={`w-10 h-5 rounded-full transition-colors ${
+                  def ? "bg-sky-500" : "bg-slate-200"
+                } relative`}
+              >
+                <div
+                  className={`w-4 h-4 rounded-full bg-white shadow absolute top-0.5 transition-all ${
+                    def ? "right-0.5" : "left-0.5"
+                  }`}
+                />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ===================== HELPERS =====================
+function PageShell({
+  title,
+  action,
+  onAction,
+  children,
+  extra,
+}: {
+  title: string
+  action: string
+  onAction: () => void
+  children: React.ReactNode
+  extra?: React.ReactNode
+}) {
+  return (
+    <div className="p-6 max-w-7xl mx-auto space-y-5">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-bold text-slate-800">{title}</h1>
+        <div className="flex items-center gap-3">
+          {extra}
+          <Button size="sm" onClick={onAction}>
+            {action}
+          </Button>
+        </div>
+      </div>
+      {children}
+    </div>
+  )
+}

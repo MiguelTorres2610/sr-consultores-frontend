@@ -1,6 +1,6 @@
-# SR Consultores — Landing Page
+# SR Consultores — Website
 
-Sitio web institucional de SR Consultores, firma especializada en ingeniería civil y sanitaria.
+Sitio web institucional de SR Consultores con sistema integral de gestión de proyectos.
 
 ## Stack
 
@@ -8,16 +8,25 @@ Sitio web institucional de SR Consultores, firma especializada en ingeniería ci
 - Vite 8
 - Tailwind CSS v4
 - Framer Motion
+- React Router DOM
+- Recharts
 
 ## Estructura del proyecto
 
 ```
 src/
-├── theme/          # Tokens de colores, hook de tema, toggle
-├── components/     # Componentes reutilizables (animaciones, layout)
-├── features/       # Secciones por funcionalidad (landing, contact)
-├── data/           # Datos estáticos (servicios, proyectos)
-└── App.tsx         # Ensambla todas las secciones
+├── theme/              # Tokens de colores, hook de tema, toggle
+├── components/         # Componentes reutilizables (animaciones, layout)
+├── features/
+│   ├── landing/        # Secciones de la landing page
+│   ├── contact/        # Formulario de contacto
+│   └── system/         # Sistema de gestión de proyectos
+│       ├── components/ # Sidebar, Header, UI components
+│       ├── pages/      # Login, Dashboard, Projects, Tasks, etc.
+│       ├── data/       # Mock data
+│       └── SystemApp.tsx
+├── data/               # Datos estáticos de la landing
+└── App.tsx             # Router principal
 ```
 
 ## Iniciar en desarrollo

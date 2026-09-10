@@ -94,7 +94,7 @@ export function Header({ dark, toggle }: { dark: boolean; toggle: () => void }) 
             Contactar
           </a>
           <a
-            href="#login"
+            href="/app"
             title="Acceso interno"
             className="w-8 h-8 flex items-center justify-center rounded-full transition-all duration-200"
             style={{ color: C.text3 }}
@@ -166,7 +166,7 @@ export function Header({ dark, toggle }: { dark: boolean; toggle: () => void }) 
                 </a>
                 <div className="flex items-center gap-3">
                   <ThemeToggle dark={dark} toggle={toggle} />
-                  <a href="#login" className="text-xs flex items-center gap-1.5" style={{ color: C.text3 }}>
+                  <a href="/app" className="text-xs flex items-center gap-1.5" style={{ color: C.text3 }}>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                     </svg>

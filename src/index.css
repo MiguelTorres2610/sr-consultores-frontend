@@ -5,6 +5,19 @@
 @theme {
   --font-display: 'Plus Jakarta Sans', sans-serif;
   --font-sans: 'Inter', sans-serif;
+  --color-bg: #F5F7FA;
+  --color-surface: #FFFFFF;
+  --color-text: #172033;
+  --color-text-secondary: #64748B;
+  --color-border: #E2E8F0;
+  --color-primary: #0EA5E9;
+  --color-primary-dark: #155E9E;
+  --color-success: #16A34A;
+  --color-warning: #F59E0B;
+  --color-danger: #DC2626;
+  --color-sidebar: #0F172A;
+  --color-sidebar-hover: #1E293B;
+  --color-sidebar-active: #1D4ED8;
 }
 
 /* ── Light mode (default) ──────────────────────────────────────────── */
@@ -60,3 +73,6 @@ html {
 
 /* Input placeholder */
 ::placeholder { color: var(--c-text3); opacity: 1; }
+
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }

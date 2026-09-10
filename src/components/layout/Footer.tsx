@@ -65,7 +65,7 @@ export function Footer() {
             © {new Date().getFullYear()} SR Consultores. Todos los derechos reservados.
           </div>
           <a
-            href="#login"
+            href="/app"
             className="text-xs flex items-center gap-1.5 transition-colors"
             style={{ color: C.text3 }}
             onMouseEnter={(e) => (e.currentTarget.style.color = C.text2)}
