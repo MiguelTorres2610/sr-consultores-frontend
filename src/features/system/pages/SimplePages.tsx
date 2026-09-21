@@ -7,6 +7,7 @@ import WizardModal from "@/features/system/components/ui/WizardModal"
 import Avatar, { AvatarGroup } from "@/features/system/components/ui/Avatar"
 import ProgressBar from "@/features/system/components/ui/ProgressBar"
 import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation"
+import { useAuth } from "@/features/system/context/AuthContext"
 import {
   logEntries,
   minutes,
@@ -16,6 +17,7 @@ import {
   fieldVisits,
   projects,
   users,
+  roles as mockRoles,
 } from "@/features/system/data/mockData"
 
 const thCls =
@@ -1506,102 +1508,129 @@ export function FieldVisits() {
 
 // ===================== USERS =====================
 export function Users() {
+  const { role: currentRole } = useAuth()
   const [showModal, setShowModal] = useState(false)
+  const [editingUser, setEditingUser] = useState<any>(null)
+  const [userList, setUserList] = useState(users)
+  const [form, setForm] = useState({ name: "", email: "", roleId: "role3", status: "active" })
+
+  const canManage = currentRole?.perms["Gestionar usuarios"] ?? false
+
+  function handleCreate() {
+    if (!form.name || !form.email) return
+    const newUser = {
+      id: `u${Date.now()}`,
+      name: form.name,
+      email: form.email,
+      password: "cambio123",
+      roleId: form.roleId,
+      role: mockRoles.find((r) => r.id === form.roleId)?.name || "Consultor",
+      avatar: form.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase(),
+      status: form.status,
+      color: "#6366F1",
+    }
+    setUserList((prev) => [...prev, newUser])
+    setForm({ name: "", email: "", roleId: "role3", status: "active" })
+    setShowModal(false)
+  }
+
+  function handleEdit() {
+    if (!editingUser || !form.name || !form.email) return
+    setUserList((prev) =>
+      prev.map((u) =>
+        u.id === editingUser.id
+          ? { ...u, name: form.name, email: form.email, roleId: form.roleId, role: mockRoles.find((r) => r.id === form.roleId)?.name || u.role, status: form.status }
+          : u
+      )
+    )
+    setEditingUser(null)
+    setForm({ name: "", email: "", roleId: "role3", status: "active" })
+  }
+
+  function openEdit(u: any) {
+    setEditingUser(u)
+    setForm({ name: u.name, email: u.email, roleId: u.roleId || "role3", status: u.status })
+    setShowModal(true)
+  }
+
   return (
     <PageShell
       title="Usuarios"
       action="Nuevo usuario"
-      onAction={() => setShowModal(true)}
+      onAction={() => { setEditingUser(null); setForm({ name: "", email: "", roleId: "role3", status: "active" }); setShowModal(true) }}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
           <thead className="border-b border-slate-100 bg-slate-50">
             <tr>
               {["Usuario", "Email", "Rol", "Estado", ""].map((h) => (
-                <th key={h} className={thCls}>
-                  {h}
-                </th>
+                <th key={h} className={thCls}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {users.map((u) => (
-              <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
-                <td className={tdCls}>
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold"
-                      style={{ background: u.color }}
-                    >
-                      {u.avatar}
+            {userList.map((u) => {
+              const userRole = mockRoles.find((r) => r.id === u.roleId)
+              return (
+                <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
+                  <td className={tdCls}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold" style={{ background: u.color }}>
+                        {u.avatar}
+                      </div>
+                      <span className="font-medium">{u.name}</span>
                     </div>
-                    <span className="font-medium">{u.name}</span>
-                  </div>
-                </td>
-                <td className={`${tdCls} text-slate-400`}>{u.email}</td>
-                <td className={tdCls}>
-                  <span className="text-xs">{u.role}</span>
-                </td>
-                <td className={tdCls}>
-                  <Badge
-                    status={u.status === "active" ? "active" : "paused"}
-                    size="sm"
-                  />
-                </td>
-                <td className={tdCls}>
-                  <Button variant="ghost" size="sm">
-                    Editar
-                  </Button>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className={`${tdCls} text-slate-400`}>{u.email}</td>
+                  <td className={tdCls}>
+                    <span className="text-xs bg-slate-100 px-2 py-1 rounded-full">{userRole?.name || u.role}</span>
+                  </td>
+                  <td className={tdCls}>
+                    <Badge status={u.status === "active" ? "active" : "paused"} size="sm" />
+                  </td>
+                  <td className={tdCls}>
+                    {canManage && (
+                      <Button variant="ghost" size="sm" onClick={() => openEdit(u)}>Editar</Button>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
       <Modal
         isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        title="Nuevo usuario"
+        onClose={() => { setShowModal(false); setEditingUser(null) }}
+        title={editingUser ? "Editar usuario" : "Nuevo usuario"}
       >
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setShowModal(false)
-          }}
-        >
-          {["Nombre completo", "Correo electrónico"].map((l) => (
-            <div key={l}>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                {l}
-              </label>
-              <input className={inputCls} />
-            </div>
-          ))}
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); editingUser ? handleEdit() : handleCreate() }}>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Rol
-            </label>
-            <select className={inputCls}>
-              <option>Administrador</option>
-              <option>Gerente de Proyecto</option>
-              <option>Consultor</option>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre completo</label>
+            <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Correo electrónico</label>
+            <input className={inputCls} type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Rol</label>
+            <select className={inputCls} value={form.roleId} onChange={(e) => setForm((p) => ({ ...p, roleId: e.target.value }))}>
+              {mockRoles.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Estado
-            </label>
-            <select className={inputCls}>
-              <option>Activo</option>
-              <option>Inactivo</option>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado</label>
+            <select className={inputCls} value={form.status} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}>
+              <option value="active">Activo</option>
+              <option value="inactive">Inactivo</option>
             </select>
           </div>
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setShowModal(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit">Crear usuario</Button>
+            <Button variant="secondary" onClick={() => { setShowModal(false); setEditingUser(null) }}>Cancelar</Button>
+            <Button type="submit">{editingUser ? "Guardar cambios" : "Crear usuario"}</Button>
           </div>
         </form>
       </Modal>
@@ -1611,36 +1640,94 @@ export function Users() {
 
 // ===================== ROLES =====================
 const ALL_PERMS = [
-  "Ver proyectos",
-  "Crear proyectos",
-  "Editar proyectos",
-  "Eliminar proyectos",
-  "Ver tareas",
-  "Crear tareas",
-  "Asignar tareas",
-  "Editar tareas",
-  "Ver informes",
-  "Crear informes",
-  "Revisar informes",
-  "Aprobar informes",
-  "Gestionar documentos",
-  "Ver bitácoras",
-  "Crear bitácoras",
-  "Ver reuniones",
-  "Crear reuniones",
-  "Ver visitas",
-  "Crear visitas",
-  "Ver correos",
-  "Registrar correos",
-  "Gestionar usuarios",
-  "Gestionar roles",
-  "Configuración",
+  "Ver proyectos", "Crear proyectos", "Editar proyectos", "Eliminar proyectos",
+  "Ver tareas", "Crear tareas", "Asignar tareas", "Editar tareas",
+  "Ver informes", "Crear informes", "Revisar informes", "Aprobar informes",
+  "Gestionar documentos", "Ver bitácoras", "Crear bitácoras",
+  "Ver reuniones", "Crear reuniones", "Ver visitas", "Crear visitas",
+  "Ver correos", "Registrar correos", "Gestionar usuarios", "Gestionar roles", "Configuración",
 ]
 
-import { roles } from "@/features/system/data/mockData"
+const PERM_CATEGORIES = [
+  { label: "Proyectos", perms: ["Ver proyectos", "Crear proyectos", "Editar proyectos", "Eliminar proyectos"] },
+  { label: "Tareas", perms: ["Ver tareas", "Crear tareas", "Asignar tareas", "Editar tareas"] },
+  { label: "Informes", perms: ["Ver informes", "Crear informes", "Revisar informes", "Aprobar informes"] },
+  { label: "Documentos", perms: ["Gestionar documentos", "Ver bitácoras", "Crear bitácoras"] },
+  { label: "Actividades", perms: ["Ver reuniones", "Crear reuniones", "Ver visitas", "Crear visitas"] },
+  { label: "Correos", perms: ["Ver correos", "Registrar correos"] },
+  { label: "Administración", perms: ["Gestionar usuarios", "Gestionar roles", "Configuración"] },
+]
+
 export function Roles() {
+  const { role: currentRole } = useAuth()
   const [selected, setSelected] = useState<string | null>(null)
-  const role = roles.find((r) => r.id === selected)
+  const [roleList, setRoleList] = useState<(typeof mockRoles)[number][]>(mockRoles)
+  const [showModal, setShowModal] = useState(false)
+  const [editingRole, setEditingRole] = useState<any>(null)
+  const [form, setForm] = useState({ name: "", description: "", perms: {} as Record<string, boolean> })
+
+  const role = roleList.find((r) => r.id === selected)
+  const canManage = currentRole?.perms["Gestionar roles"] ?? false
+
+  function initEmptyPerms() {
+    const p: Record<string, boolean> = {}
+    ALL_PERMS.forEach((perm) => { p[perm] = false })
+    return p
+  }
+
+  function handleCreate() {
+    if (!form.name) return
+    const activePerms = Object.values(form.perms).filter(Boolean).length
+    const newRole = {
+      id: `role${Date.now()}`,
+      name: form.name,
+      description: form.description,
+      permissions: activePerms,
+      perms: { ...form.perms },
+    } as (typeof mockRoles)[number]
+    setRoleList((prev) => [...prev, newRole])
+    setForm({ name: "", description: "", perms: {} })
+    setShowModal(false)
+  }
+
+  function handleEdit() {
+    if (!editingRole || !form.name) return
+    const activePerms = Object.values(form.perms).filter(Boolean).length
+    setRoleList((prev) =>
+      prev.map((r) =>
+        r.id === editingRole.id
+          ? { ...r, name: form.name, description: form.description, permissions: activePerms, perms: { ...form.perms } } as (typeof mockRoles)[number]
+          : r
+      )
+    )
+    setEditingRole(null)
+    setForm({ name: "", description: "", perms: {} })
+    setShowModal(false)
+  }
+
+  function handleDelete(id: string) {
+    setRoleList((prev) => prev.filter((r) => r.id !== id))
+    if (selected === id) setSelected(null)
+  }
+
+  function openCreate() {
+    setEditingRole(null)
+    setForm({ name: "", description: "", perms: initEmptyPerms() })
+    setShowModal(true)
+  }
+
+  function openEdit(r: any) {
+    setEditingRole(r)
+    setForm({ name: r.name, description: r.description, perms: { ...r.perms } })
+    setShowModal(true)
+  }
+
+  function togglePerm(perm: string) {
+    setForm((prev) => ({
+      ...prev,
+      perms: { ...prev.perms, [perm]: !prev.perms[perm] },
+    }))
+  }
 
   if (selected && role) {
     return (
@@ -1649,134 +1736,169 @@ export function Roles() {
           onClick={() => setSelected(null)}
           className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors"
         >
-          <svg
-            className="w-3.5 h-3.5"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M15 19l-7-7 7-7"
-            />
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
           Roles y permisos
         </button>
         <div className="bg-white rounded-xl border border-slate-100 p-6 mb-5">
           <div className="flex items-center justify-between mb-1">
             <h2 className="text-lg font-bold text-slate-800">{role.name}</h2>
-            <Button variant="secondary" size="sm">
-              Editar rol
-            </Button>
+            {canManage && (
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" onClick={() => openEdit(role)}>Editar rol</Button>
+                <Button variant="danger" size="sm" onClick={() => handleDelete(role.id)}>Eliminar</Button>
+              </div>
+            )}
           </div>
           <p className="text-sm text-slate-500">{role.description}</p>
         </div>
         <div className="bg-white rounded-xl border border-slate-100 p-5">
-          <h3 className="font-semibold text-slate-700 mb-4 text-sm">
-            Matriz de permisos
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {ALL_PERMS.map((perm) => {
-              const granted = (role.perms as any)[perm] ?? false
-              return (
-                <div
-                  key={perm}
-                  className={`flex items-center justify-between px-4 py-2.5 rounded-lg border ${
-                    granted
-                      ? "bg-green-50 border-green-100"
-                      : "bg-slate-50 border-slate-100"
-                  }`}
-                >
-                  <span
-                    className={`text-sm ${
-                      granted ? "text-green-700" : "text-slate-400"
-                    }`}
-                  >
-                    {perm}
-                  </span>
-                  <div
-                    className={`w-5 h-5 rounded-full flex items-center justify-center ${
-                      granted ? "bg-green-500" : "bg-slate-200"
-                    }`}
-                  >
-                    {granted ? (
-                      <svg
-                        className="w-3 h-3 text-white"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
+          <h3 className="font-semibold text-slate-700 mb-4 text-sm">Matriz de permisos</h3>
+          <div className="space-y-4">
+            {PERM_CATEGORIES.map((cat) => (
+              <div key={cat.label}>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{cat.label}</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {cat.perms.map((perm) => {
+                    const granted = (role.perms as any)[perm] ?? false
+                    return (
+                      <div
+                        key={perm}
+                        className={`flex items-center justify-between px-4 py-2.5 rounded-lg border ${
+                          granted ? "bg-green-50 border-green-100" : "bg-slate-50 border-slate-100"
+                        }`}
                       >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={3}
-                          d="M5 13l4 4L19 7"
-                        />
-                      </svg>
-                    ) : (
-                      <svg
-                        className="w-3 h-3 text-slate-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={3}
-                          d="M6 18L18 6M6 6l12 12"
-                        />
-                      </svg>
-                    )}
-                  </div>
+                        <span className={`text-sm ${granted ? "text-green-700" : "text-slate-400"}`}>{perm}</span>
+                        <div className={`w-5 h-5 rounded-full flex items-center justify-center ${granted ? "bg-green-500" : "bg-slate-200"}`}>
+                          {granted ? (
+                            <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                            </svg>
+                          ) : (
+                            <svg className="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
-              )
-            })}
+              </div>
+            ))}
           </div>
         </div>
+
+        <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title={editingRole ? "Editar rol" : "Nuevo rol"}>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); editingRole ? handleEdit() : handleCreate() }}>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre del rol</label>
+              <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
+              <input className={inputCls} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">Permisos</label>
+              <div className="space-y-3 max-h-64 overflow-y-auto">
+                {PERM_CATEGORIES.map((cat) => (
+                  <div key={cat.label}>
+                    <p className="text-xs font-semibold text-slate-500 mb-1">{cat.label}</p>
+                    {cat.perms.map((perm) => (
+                      <label key={perm} className="flex items-center gap-2 py-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.perms[perm] ?? false}
+                          onChange={() => togglePerm(perm)}
+                          className="rounded"
+                        />
+                        <span className="text-sm text-slate-600">{perm}</span>
+                      </label>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="secondary" onClick={() => { setShowModal(false); setEditingRole(null) }}>Cancelar</Button>
+              <Button type="submit">{editingRole ? "Guardar cambios" : "Crear rol"}</Button>
+            </div>
+          </form>
+        </Modal>
       </div>
     )
   }
 
   return (
-    <PageShell title="Roles y permisos" action="Nuevo rol" onAction={() => {}}>
+    <PageShell title="Roles y permisos" action="Nuevo rol" onAction={openCreate}>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {roles.map((r) => (
+        {roleList.map((r) => (
           <motion.div
             key={r.id}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            onClick={() => setSelected(r.id)}
             className="bg-white rounded-xl border border-slate-100 p-5 hover:shadow-md transition-shadow cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-lg mb-4">
-              🛡
+            <div onClick={() => setSelected(r.id)}>
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-lg mb-4">🛡</div>
+              <h3 className="font-semibold text-slate-800 mb-1">{r.name}</h3>
+              <p className="text-xs text-slate-400 mb-3">{r.description}</p>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500">{r.permissions} permisos activos</span>
+                <svg className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </div>
             </div>
-            <h3 className="font-semibold text-slate-800 mb-1">{r.name}</h3>
-            <p className="text-xs text-slate-400 mb-3">{r.description}</p>
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-500">
-                {r.permissions} permisos activos
-              </span>
-              <svg
-                className="w-4 h-4 text-slate-300"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </div>
+            {canManage && (
+              <div className="flex gap-2 mt-3 pt-3 border-t border-slate-100">
+                <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>Editar</Button>
+                <Button variant="ghost" size="sm" onClick={() => handleDelete(r.id)}>Eliminar</Button>
+              </div>
+            )}
           </motion.div>
         ))}
       </div>
+
+      <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title={editingRole ? "Editar rol" : "Nuevo rol"}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); editingRole ? handleEdit() : handleCreate() }}>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre del rol</label>
+            <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
+            <input className={inputCls} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Permisos</label>
+            <div className="space-y-3 max-h-64 overflow-y-auto">
+              {PERM_CATEGORIES.map((cat) => (
+                <div key={cat.label}>
+                  <p className="text-xs font-semibold text-slate-500 mb-1">{cat.label}</p>
+                  {cat.perms.map((perm) => (
+                    <label key={perm} className="flex items-center gap-2 py-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.perms[perm] ?? false}
+                        onChange={() => togglePerm(perm)}
+                        className="rounded"
+                      />
+                      <span className="text-sm text-slate-600">{perm}</span>
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => { setShowModal(false); setEditingRole(null) }}>Cancelar</Button>
+            <Button type="submit">{editingRole ? "Guardar cambios" : "Crear rol"}</Button>
+          </div>
+        </form>
+      </Modal>
     </PageShell>
   )
 }

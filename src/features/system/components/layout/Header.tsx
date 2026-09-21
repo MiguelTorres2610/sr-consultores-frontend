@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { useAuth } from "@/features/system/context/AuthContext";
 
 const pageNames: Record<string, string> = {
   dashboard: "Inicio",
@@ -26,6 +27,8 @@ export default function Header() {
   const [showNotifs, setShowNotifs] = useState(false);
   const [showUser, setShowUser] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, role, logout } = useAuth();
 
   const pathSegment = location.pathname.split("/").filter(Boolean).pop() || "dashboard";
   const pageName = pageNames[pathSegment] || pathSegment;
@@ -35,6 +38,11 @@ export default function Header() {
     { id: 2, text: "Visita de campo programada mañana", time: "Hace 3h", dot: "#F59E0B" },
     { id: 3, text: "Tarea vencida: Revisión de acero", time: "Ayer", dot: "#DC2626" },
   ];
+
+  function handleLogout() {
+    logout();
+    navigate("/app");
+  }
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 flex items-center px-6 gap-4 shrink-0 z-10">
@@ -97,10 +105,15 @@ export default function Header() {
           onClick={() => { setShowUser(!showUser); setShowNotifs(false); }}
           className="flex items-center gap-2.5 hover:bg-slate-50 rounded-lg px-2 py-1.5 transition-colors"
         >
-          <div className="w-8 h-8 rounded-full bg-sky-500 flex items-center justify-center text-white text-xs font-bold">CM</div>
+          <div
+            className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold"
+            style={{ background: user?.color || "#0EA5E9" }}
+          >
+            {user?.avatar || "U"}
+          </div>
           <div className="hidden md:block text-left">
-            <p className="text-sm font-medium text-slate-700 leading-tight">Carlos Martínez</p>
-            <p className="text-xs text-slate-400">Gerente de Proyecto</p>
+            <p className="text-sm font-medium text-slate-700 leading-tight">{user?.name || "Usuario"}</p>
+            <p className="text-xs text-slate-400">{role?.name || "Sin rol"}</p>
           </div>
           <svg className="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -113,16 +126,22 @@ export default function Header() {
               transition={{ duration: 0.15 }}
               className="absolute right-0 top-12 w-52 bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden z-50 py-1"
             >
-              {[
-                { label: "Mi perfil", icon: "👤" },
-                { label: "Configuración", icon: "⚙️" },
-                { label: "Cerrar sesión", icon: "🚪" },
-              ].map((item) => (
-                <button key={item.label} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
-                  <span>{item.icon}</span>
-                  {item.label}
-                </button>
-              ))}
+              <button className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+                <span>👤</span>
+                Mi perfil
+              </button>
+              <button className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+                <span>⚙️</span>
+                Configuración
+              </button>
+              <div className="border-t border-slate-100 my-1" />
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors"
+              >
+                <span>🚪</span>
+                Cerrar sesión
+              </button>
             </motion.div>
           )}
         </AnimatePresence>

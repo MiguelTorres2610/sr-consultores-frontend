@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 import Sidebar from "@/features/system/components/layout/Sidebar";
 import Header from "@/features/system/components/layout/Header";
 import Login from "@/features/system/pages/Login";
@@ -16,13 +16,14 @@ import {
   Workload, Analytics,
   Users, Roles, Settings,
 } from "@/features/system/pages/SimplePages";
+import { AuthProvider, useAuth } from "@/features/system/context/AuthContext";
 
-export default function SystemApp() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+function SystemAppInner() {
+  const { user } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
 
-  if (!isLoggedIn) {
-    return <Login onLogin={() => setIsLoggedIn(true)} />;
+  if (!user) {
+    return <Login />;
   }
 
   return (
@@ -57,5 +58,13 @@ export default function SystemApp() {
         </main>
       </div>
     </div>
+  );
+}
+
+export default function SystemApp() {
+  return (
+    <AuthProvider>
+      <SystemAppInner />
+    </AuthProvider>
   );
 }

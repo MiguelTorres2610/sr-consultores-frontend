@@ -1,10 +1,10 @@
 // Current date context: 2026-09-10
 export const users = [
-  { id: "u1", name: "Carlos Martínez", email: "carlos@srconsultores.com", role: "Gerente de Proyecto", avatar: "CM", status: "active", color: "#0EA5E9" },
-  { id: "u2", name: "Ana López", email: "ana@srconsultores.com", role: "Consultora Senior", avatar: "AL", status: "active", color: "#16A34A" },
-  { id: "u3", name: "Roberto García", email: "roberto@srconsultores.com", role: "Ingeniero Civil", avatar: "RG", status: "active", color: "#F59E0B" },
-  { id: "u4", name: "María Rodríguez", email: "maria@srconsultores.com", role: "Analista", avatar: "MR", status: "active", color: "#8B5CF6" },
-  { id: "u5", name: "Luis Fernández", email: "luis@srconsultores.com", role: "Consultor Junior", avatar: "LF", status: "inactive", color: "#EC4899" },
+  { id: "u1", name: "Carlos Martínez", email: "carlos@srconsultores.com", password: "admin123", roleId: "role1", role: "Gerente de Proyecto", avatar: "CM", status: "active", color: "#0EA5E9" },
+  { id: "u2", name: "Ana López", email: "ana@srconsultores.com", password: "gerente123", roleId: "role2", role: "Consultora Senior", avatar: "AL", status: "active", color: "#16A34A" },
+  { id: "u3", name: "Roberto García", email: "roberto@srconsultores.com", password: "gerente123", roleId: "role2", role: "Ingeniero Civil", avatar: "RG", status: "active", color: "#F59E0B" },
+  { id: "u4", name: "María Rodríguez", email: "maria@srconsultores.com", password: "consul123", roleId: "role3", role: "Analista", avatar: "MR", status: "active", color: "#8B5CF6" },
+  { id: "u5", name: "Luis Fernández", email: "luis@srconsultores.com", password: "consul123", roleId: "role3", role: "Consultor Junior", avatar: "LF", status: "inactive", color: "#EC4899" },
 ];
 
 export const projects = [

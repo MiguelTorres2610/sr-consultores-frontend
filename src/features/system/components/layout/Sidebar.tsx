@@ -1,36 +1,46 @@
+import type { ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { useAuth } from "@/features/system/context/AuthContext";
 
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
 }
 
-const sections = [
+interface NavItem {
+  id: string;
+  label: string;
+  icon: (props: { className?: string }) => ReactNode;
+  path: string;
+  permission?: string;
+}
+
+const sections: { label: string; items: NavItem[] }[] = [
   {
     label: "PRINCIPAL",
     items: [
       { id: "dashboard", label: "Inicio", icon: HomeIcon, path: "/app/dashboard" },
-      { id: "projects", label: "Proyectos", icon: FolderIcon, path: "/app/projects" },
-      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks" },
+      { id: "projects", label: "Proyectos", icon: FolderIcon, path: "/app/projects", permission: "Ver proyectos" },
+      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks", permission: "Ver tareas" },
       { id: "calendar", label: "Calendario", icon: CalendarIcon, path: "/app/calendar" },
     ],
   },
   {
     label: "DOCUMENTACIÓN",
     items: [
-      { id: "reports", label: "Informes", icon: DocumentTextIcon, path: "/app/reports" },
-      { id: "logs", label: "Bitácoras", icon: BookIcon, path: "/app/logs" },
+      { id: "reports", label: "Informes", icon: DocumentTextIcon, path: "/app/reports", permission: "Ver informes" },
+      { id: "logs", label: "Bitácoras", icon: BookIcon, path: "/app/logs", permission: "Ver bitácoras" },
       { id: "minutes", label: "Actas", icon: ClipboardIcon, path: "/app/minutes" },
-      { id: "emails", label: "Correos", icon: MailIcon, path: "/app/emails" },
-      { id: "files", label: "Archivos", icon: ArchiveIcon, path: "/app/files" },
+      { id: "emails", label: "Correos", icon: MailIcon, path: "/app/emails", permission: "Ver correos" },
+      { id: "files", label: "Archivos", icon: ArchiveIcon, path: "/app/files", permission: "Gestionar documentos" },
     ],
   },
   {
     label: "ACTIVIDADES",
     items: [
-      { id: "meetings", label: "Reuniones", icon: UsersIcon, path: "/app/meetings" },
-      { id: "fieldvisits", label: "Visitas de campo", icon: MapPinIcon, path: "/app/fieldvisits" },
+      { id: "meetings", label: "Reuniones", icon: UsersIcon, path: "/app/meetings", permission: "Ver reuniones" },
+      { id: "fieldvisits", label: "Visitas de campo", icon: MapPinIcon, path: "/app/fieldvisits", permission: "Ver visitas" },
     ],
   },
   {
@@ -43,9 +53,9 @@ const sections = [
   {
     label: "ADMINISTRACIÓN",
     items: [
-      { id: "users", label: "Usuarios", icon: UserIcon, path: "/app/users" },
-      { id: "roles", label: "Roles y permisos", icon: ShieldIcon, path: "/app/roles" },
-      { id: "settings", label: "Configuración", icon: CogIcon, path: "/app/settings" },
+      { id: "users", label: "Usuarios", icon: UserIcon, path: "/app/users", permission: "Gestionar usuarios" },
+      { id: "roles", label: "Roles y permisos", icon: ShieldIcon, path: "/app/roles", permission: "Gestionar roles" },
+      { id: "settings", label: "Configuración", icon: CogIcon, path: "/app/settings", permission: "Configuración" },
     ],
   },
 ];
@@ -57,9 +67,17 @@ const sidebarPageMap: Record<string, string> = {
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { hasPermission } = useAuth();
 
   const currentPath = location.pathname;
   const activeId = sidebarPageMap[currentPath] || currentPath.replace("/app/", "") || "dashboard";
+
+  const visibleSections = sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => !item.permission || hasPermission(item.permission)),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <motion.aside
@@ -99,7 +117,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-4 space-y-5 scrollbar-hide">
-        {sections.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.label}>
             <AnimatePresence>
               {!collapsed && (
