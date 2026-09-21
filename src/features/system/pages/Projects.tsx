@@ -4,8 +4,10 @@ import { useNavigate } from "react-router-dom";
 import Badge from "@/features/system/components/ui/Badge";
 import Button from "@/features/system/components/ui/Button";
 import Modal from "@/features/system/components/ui/Modal";
+import WizardModal from "@/features/system/components/ui/WizardModal";
 import TimeBar, { calcTimeProgress } from "@/features/system/components/ui/TimeBar";
 import { projects as initialProjects, users } from "@/features/system/data/mockData";
+import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation";
 
 const fadeUp = (i: number) => ({
   initial: { opacity: 0, y: 12 },
@@ -134,9 +136,9 @@ export default function Projects() {
       )}
 
       {/* New project modal */}
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nuevo proyecto">
-        <ProjectForm onClose={() => setShowModal(false)} />
-      </Modal>
+      {showModal && (
+        <ProjectWizard onClose={() => setShowModal(false)} />
+      )}
 
       {/* Edit project modal */}
       <Modal isOpen={!!editTarget} onClose={() => setEditTarget(null)} title="Editar proyecto">
@@ -184,45 +186,169 @@ export default function Projects() {
   );
 }
 
-function ProjectForm({ onClose }: { onClose: () => void }) {
+function ProjectWizard({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState(0);
+  const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const [form, setForm] = useState({
+    name: "",
+    description: "",
+    status: "active",
+    startDate: "",
+    endDate: "",
+    manager: users[0]?.id || "",
+  });
+
+  const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
+
+  function handleFinish() {
+    if (!validate(form, {
+      name: { required: true, label: "Nombre del proyecto" },
+      startDate: { required: true, label: "Fecha de inicio" },
+      endDate: { required: true, label: "Fecha de finalización" },
+    })) return;
+    onClose();
+  }
+
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onClose(); }}>
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre del proyecto <span className="text-red-500">*</span></label>
-        <input type="text" placeholder="Ej: Supervisión de Obra Civil" className={inputCls} />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
-        <textarea rows={3} placeholder="Descripción del proyecto..." className={inputCls} />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado</label>
-        <select className={inputCls}>
-          <option value="active">Activo</option>
-          <option value="in_progress">En progreso</option>
-          <option value="completed">Finalizado</option>
-        </select>
-      </div>
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha de inicio <span className="text-red-500">*</span></label>
-          <input type="date" className={inputCls} />
+    <WizardModal
+      isOpen
+      onClose={onClose}
+      title="Nuevo proyecto"
+      steps={[
+        { label: "Información básica" },
+        { label: "Fechas y estado" },
+        { label: "Responsable" },
+      ]}
+      currentStep={step}
+      onStepChange={setStep}
+      onFinish={handleFinish}
+      finishLabel="Crear proyecto"
+    >
+      {step === 0 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Nombre del proyecto <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={form.name}
+              onChange={(e) => set("name", e.target.value)}
+              placeholder="Ej: Supervisión de Obra Civil"
+              className={fieldCls("name")}
+            />
+            {getFieldError("name") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("name")}</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
+            <textarea
+              rows={4}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Breve descripción del proyecto, alcance y objetivos principales..."
+              className={fieldCls("description")}
+            />
+          </div>
         </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha estimada de finalización <span className="text-red-500">*</span></label>
-          <input type="date" className={inputCls} />
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { value: "active", label: "Activo", color: "bg-green-50 border-green-200 text-green-700" },
+                { value: "in_progress", label: "En progreso", color: "bg-sky-50 border-sky-200 text-sky-700" },
+                { value: "completed", label: "Finalizado", color: "bg-slate-50 border-slate-200 text-slate-600" },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => set("status", opt.value)}
+                  className={`px-3 py-2.5 rounded-lg text-sm font-medium border-2 transition-all ${
+                    form.status === opt.value
+                      ? `${opt.color} border-current ring-1 ring-current/20`
+                      : "border-slate-100 text-slate-500 hover:bg-slate-50"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                Fecha de inicio <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="date"
+                value={form.startDate}
+                onChange={(e) => set("startDate", e.target.value)}
+                className={fieldCls("startDate")}
+              />
+              {getFieldError("startDate") && (
+                <p className="text-xs text-red-500 mt-1">{getFieldError("startDate")}</p>
+              )}
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                Fecha de finalización <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="date"
+                value={form.endDate}
+                onChange={(e) => set("endDate", e.target.value)}
+                className={fieldCls("endDate")}
+              />
+              {getFieldError("endDate") && (
+                <p className="text-xs text-red-500 mt-1">{getFieldError("endDate")}</p>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label>
-        <select className={inputCls}>
-          {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </select>
-      </div>
-      <div className="flex justify-end gap-3 pt-2">
-        <Button variant="secondary" onClick={onClose}>Cancelar</Button>
-        <Button type="submit">Crear proyecto</Button>
-      </div>
-    </form>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable del proyecto</label>
+            <div className="space-y-2">
+              {users.map((u) => (
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer border-2 transition-all ${
+                    form.manager === u.id
+                      ? "border-sky-200 bg-sky-50"
+                      : "border-slate-100 hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="manager"
+                    checked={form.manager === u.id}
+                    onChange={() => set("manager", u.id)}
+                    className="accent-sky-500"
+                  />
+                  <div
+                    className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center"
+                    style={{ background: u.color }}
+                  >
+                    {u.avatar}
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-slate-700">{u.name}</p>
+                    <p className="text-xs text-slate-400">{u.role}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </WizardModal>
   );
 }

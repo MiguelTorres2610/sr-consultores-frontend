@@ -4,10 +4,12 @@ import { motion } from "framer-motion";
 import Badge from "@/features/system/components/ui/Badge";
 import Button from "@/features/system/components/ui/Button";
 import Modal from "@/features/system/components/ui/Modal";
+import WizardModal from "@/features/system/components/ui/WizardModal";
 import ProgressBar from "@/features/system/components/ui/ProgressBar";
 import TimeBar, { calcTimeProgress } from "@/features/system/components/ui/TimeBar";
 import Avatar from "@/features/system/components/ui/Avatar";
 import { tasks, projects, users } from "@/features/system/data/mockData";
+import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation";
 
 const thCls = "px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider";
 const tdCls = "px-4 py-3 text-sm text-slate-700";
@@ -231,37 +233,225 @@ export default function Tasks() {
         </div>
       )}
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nueva tarea">
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setShowModal(false); }}>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Título</label><input className={inputCls} placeholder="Nombre de la tarea" /></div>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label><textarea rows={2} className={inputCls} /></div>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Proyecto</label><select className={inputCls}>{projects.map((p) => <option key={p.id}>{p.name}</option>)}</select></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label><select className={inputCls}>{users.map((u) => <option key={u.id}>{u.name}</option>)}</select></div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Prioridad</label>
-              <select className={inputCls}>
-                <option value="critical">Crítica</option><option value="high">Alta</option><option value="medium">Media</option><option value="low">Baja</option>
-              </select>
-            </div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Estado inicial</label>
-              <select className={inputCls}>
-                <option value="assigned">Asignada</option><option value="active_task">Activa</option><option value="in_progress">En progreso</option>
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha de inicio</label><input type="date" className={inputCls} /></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha límite</label><input type="date" className={inputCls} /></div>
+      {showModal && (
+        <TaskWizard onClose={() => setShowModal(false)} />
+      )}
+    </div>
+  );
+}
+
+function TaskWizard({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState(0);
+  const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    project: projects[0]?.id || "",
+    assignee: users[0]?.id || "",
+    priority: "medium",
+    status: "assigned",
+    startDate: "",
+    dueDate: "",
+    comment: "",
+  });
+
+  const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
+
+  function handleFinish() {
+    if (!validate(form, {
+      title: { required: true, label: "Título de la tarea" },
+      project: { required: true, label: "Proyecto" },
+    })) return;
+    onClose();
+  }
+
+  return (
+    <WizardModal
+      isOpen
+      onClose={onClose}
+      title="Nueva tarea"
+      steps={[
+        { label: "Información básica" },
+        { label: "Asignación" },
+        { label: "Fechas y prioridad" },
+        { label: "Comentario" },
+      ]}
+      currentStep={step}
+      onStepChange={setStep}
+      onFinish={handleFinish}
+      finishLabel="Crear tarea"
+    >
+      {step === 0 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Título <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={form.title}
+              onChange={(e) => set("title", e.target.value)}
+              placeholder="Nombre de la tarea"
+              className={fieldCls("title")}
+            />
+            {getFieldError("title") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("title")}</p>
+            )}
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Comentario para el especialista</label>
-            <textarea rows={3} className={inputCls} placeholder="Instrucciones adicionales, contexto o comentarios para quien ejecutará la tarea..." />
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
+            <textarea
+              rows={4}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Describe brevemente el alcance y objetivo de esta tarea..."
+              className={fieldCls("description")}
+            />
           </div>
-          <div className="flex justify-end gap-3 pt-2"><Button variant="secondary" onClick={() => setShowModal(false)}>Cancelar</Button><Button type="submit">Crear tarea</Button></div>
-        </form>
-      </Modal>
-    </div>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={form.project}
+              onChange={(e) => set("project", e.target.value)}
+              className={fieldCls("project")}
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            {getFieldError("project") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label>
+            <div className="space-y-2">
+              {users.map((u) => (
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer border-2 transition-all ${
+                    form.assignee === u.id
+                      ? "border-sky-200 bg-sky-50"
+                      : "border-slate-100 hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="assignee"
+                    checked={form.assignee === u.id}
+                    onChange={() => set("assignee", u.id)}
+                    className="accent-sky-500"
+                  />
+                  <div
+                    className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center"
+                    style={{ background: u.color }}
+                  >
+                    {u.avatar}
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-slate-700">{u.name}</p>
+                    <p className="text-xs text-slate-400">{u.role}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Prioridad</label>
+              <div className="space-y-2">
+                {[
+                  { value: "critical", label: "Crítica", color: "text-red-600 bg-red-50 border-red-200" },
+                  { value: "high", label: "Alta", color: "text-orange-600 bg-orange-50 border-orange-200" },
+                  { value: "medium", label: "Media", color: "text-sky-600 bg-sky-50 border-sky-200" },
+                  { value: "low", label: "Baja", color: "text-slate-600 bg-slate-50 border-slate-200" },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => set("priority", opt.value)}
+                    className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium border-2 transition-all text-left ${
+                      form.priority === opt.value
+                        ? `${opt.color} ring-1 ring-current/20`
+                        : "border-slate-100 text-slate-500 hover:bg-slate-50"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado inicial</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => set("status", e.target.value)}
+                  className={fieldCls("status")}
+                >
+                  <option value="assigned">Asignada</option>
+                  <option value="active_task">Activa</option>
+                  <option value="in_progress">En progreso</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha de inicio</label>
+                <input
+                  type="date"
+                  value={form.startDate}
+                  onChange={(e) => set("startDate", e.target.value)}
+                  className={fieldCls("startDate")}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha límite</label>
+                <input
+                  type="date"
+                  value={form.dueDate}
+                  onChange={(e) => set("dueDate", e.target.value)}
+                  className={fieldCls("dueDate")}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Comentario para el especialista</label>
+            <textarea
+              rows={6}
+              value={form.comment}
+              onChange={(e) => set("comment", e.target.value)}
+              placeholder="Instrucciones adicionales, contexto o comentarios para quien ejecutará la tarea..."
+              className={fieldCls("comment")}
+            />
+          </div>
+          <div className="p-4 bg-sky-50 rounded-xl border border-sky-100">
+            <p className="text-xs font-semibold text-sky-700 uppercase tracking-wide mb-2">Resumen de la tarea</p>
+            <div className="space-y-1.5 text-sm">
+              <p className="text-slate-700"><span className="text-slate-400">Título:</span> {form.title || "—"}</p>
+              <p className="text-slate-700"><span className="text-slate-400">Proyecto:</span> {projects.find((p) => p.id === form.project)?.name || "—"}</p>
+              <p className="text-slate-700"><span className="text-slate-400">Responsable:</span> {users.find((u) => u.id === form.assignee)?.name || "—"}</p>
+              <p className="text-slate-700"><span className="text-slate-400">Prioridad:</span> {form.priority === "critical" ? "Crítica" : form.priority === "high" ? "Alta" : form.priority === "medium" ? "Media" : "Baja"}</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </WizardModal>
   );
 }

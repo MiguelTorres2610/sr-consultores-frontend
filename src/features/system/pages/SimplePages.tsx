@@ -3,8 +3,10 @@ import { motion } from "framer-motion"
 import Badge from "@/features/system/components/ui/Badge"
 import Button from "@/features/system/components/ui/Button"
 import Modal from "@/features/system/components/ui/Modal"
+import WizardModal from "@/features/system/components/ui/WizardModal"
 import Avatar, { AvatarGroup } from "@/features/system/components/ui/Avatar"
 import ProgressBar from "@/features/system/components/ui/ProgressBar"
+import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation"
 import {
   logEntries,
   minutes,
@@ -127,19 +129,14 @@ export function Logs() {
           </div>
         )}
       </div>
-      <Modal
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        title="Crear bitácora"
-        size="lg"
-      >
-        <GlobalLogForm onClose={() => setShowModal(false)} />
-      </Modal>
+      {showModal && (
+        <LogWizard onClose={() => setShowModal(false)} />
+      )}
     </PageShell>
   )
 }
 
-function LogDetailPage({ log, onBack }: { log: any onBack: () => void }) {
+function LogDetailPage({ log, onBack }: { log: any; onBack: () => void }) {
   const [signed, setSigned] = useState(!!log.signedDoc)
   const project = projects.find((p) => p.id === log.project)
   return (
@@ -350,135 +347,271 @@ function LogDetailPage({ log, onBack }: { log: any onBack: () => void }) {
   )
 }
 
-function GlobalLogForm({ onClose }: { onClose: () => void }) {
+function LogWizard({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState(0)
+  const { validate, getFieldError, fieldCls } = useWizardValidation()
+  const [form, setForm] = useState({
+    project: projects[0]?.id || "",
+    location: "",
+    date: "",
+    reportNumber: "",
+    startTime: "",
+    endTime: "",
+    duration: "",
+    objective: "",
+    activities: "",
+    observations: "",
+    participants: [] as string[],
+    executedBy: "",
+    reviewedBy: "",
+    consultantName: "",
+    specialty: "",
+    elaboratedBy: "",
+  })
+
+  const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }))
+
+  function toggleParticipant(id: string) {
+    setForm((prev) => ({
+      ...prev,
+      participants: prev.participants.includes(id)
+        ? prev.participants.filter((u) => u !== id)
+        : [...prev.participants, id],
+    }))
+  }
+
+  function handleFinish() {
+    if (!validate(form, {
+      project: { required: true, label: "Proyecto" },
+      location: { required: true, label: "Ubicación" },
+      date: { required: true, label: "Fecha" },
+    })) return
+    onClose()
+  }
+
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        onClose()
-      }}
+    <WizardModal
+      isOpen
+      onClose={onClose}
+      title="Crear bitácora"
+      steps={[
+        { label: "Proyecto" },
+        { label: "Horario" },
+        { label: "Detalles" },
+        { label: "Equipo" },
+        { label: "Consultor" },
+      ]}
+      currentStep={step}
+      onStepChange={setStep}
+      onFinish={handleFinish}
+      finishLabel="Generar bitácora"
+      size="lg"
     >
-      <LogSection title="Información del proyecto">
-        <div className="grid grid-cols-2 gap-3">
-          <div className="col-span-2">
+      {step === 0 && (
+        <div className="space-y-4">
+          <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              Proyecto
+              Proyecto <span className="text-red-500">*</span>
             </label>
-            <select className={inputCls}>
+            <select
+              value={form.project}
+              onChange={(e) => set("project", e.target.value)}
+              className={fieldCls("project")}
+            >
               {projects.map((p) => (
-                <option key={p.id}>{p.name}</option>
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
-          </div>
-          <div className="col-span-2">
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Ubicación
-            </label>
-            <input className={inputCls} />
+            {getFieldError("project") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              Fecha
+              Ubicación <span className="text-red-500">*</span>
             </label>
-            <input type="date" className={inputCls} />
+            <input
+              value={form.location}
+              onChange={(e) => set("location", e.target.value)}
+              placeholder="Dirección o referencia del lugar"
+              className={fieldCls("location")}
+            />
+            {getFieldError("location") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("location")}</p>
+            )}
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Número de reporte
-            </label>
-            <input className={inputCls} placeholder="BIT-2026-XXX" />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Fecha <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="date"
+                value={form.date}
+                onChange={(e) => set("date", e.target.value)}
+                className={fieldCls("date")}
+              />
+              {getFieldError("date") && (
+                <p className="text-xs text-red-500 mt-1">{getFieldError("date")}</p>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Número de reporte
+              </label>
+              <input
+                value={form.reportNumber}
+                onChange={(e) => set("reportNumber", e.target.value)}
+                placeholder="BIT-2026-XXX"
+                className={fieldCls("reportNumber")}
+              />
+            </div>
           </div>
         </div>
-      </LogSection>
-      <LogSection title="Horario">
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Hora inicio
-            </label>
-            <input type="time" className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Hora fin
-            </label>
-            <input type="time" className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Duración
-            </label>
-            <input className={inputCls} placeholder="3h 30min" />
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Hora inicio</label>
+              <input
+                type="time"
+                value={form.startTime}
+                onChange={(e) => set("startTime", e.target.value)}
+                className={fieldCls("startTime")}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Hora fin</label>
+              <input
+                type="time"
+                value={form.endTime}
+                onChange={(e) => set("endTime", e.target.value)}
+                className={fieldCls("endTime")}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Duración</label>
+              <input
+                value={form.duration}
+                onChange={(e) => set("duration", e.target.value)}
+                placeholder="Ej: 3h 30min"
+                className={fieldCls("duration")}
+              />
+            </div>
           </div>
         </div>
-      </LogSection>
-      <LogSection title="Detalles de la visita">
-        {[
-          "Objetivo de la visita",
-          "Actividades realizadas",
-          "Observaciones y/o comentarios",
-        ].map((l) => (
-          <div key={l}>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              {l}
-            </label>
-            <textarea rows={2} className={inputCls} />
-          </div>
-        ))}
-      </LogSection>
-      <LogSection title="Participantes">
-        <select className={inputCls} multiple>
-          {users.map((u) => (
-            <option key={u.id}>{u.name}</option>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4">
+          {[
+            { field: "objective", label: "Objetivo de la visita", rows: 3 },
+            { field: "activities", label: "Actividades realizadas", rows: 3 },
+            { field: "observations", label: "Observaciones y/o comentarios", rows: 3 },
+          ].map(({ field, label, rows }) => (
+            <div key={field}>
+              <label className="block text-xs font-medium text-slate-600 mb-1">{label}</label>
+              <textarea
+                rows={rows}
+                value={(form as any)[field]}
+                onChange={(e) => set(field, e.target.value)}
+                placeholder={`Describe ${label.toLowerCase()}...`}
+                className={fieldCls(field)}
+              />
+            </div>
           ))}
-        </select>
-      </LogSection>
-      <LogSection title="Responsables">
-        <div className="grid grid-cols-2 gap-3">
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Ejecutó
-            </label>
-            <input className={inputCls} />
+            <label className="block text-xs font-medium text-slate-600 mb-2">Participantes</label>
+            <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
+              {users.map((u) => (
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-2.5 p-2 rounded-lg cursor-pointer border transition-colors ${
+                    form.participants.includes(u.id)
+                      ? "border-sky-200 bg-sky-50"
+                      : "border-slate-100 hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.participants.includes(u.id)}
+                    onChange={() => toggleParticipant(u.id)}
+                    className="accent-sky-500"
+                  />
+                  <div className="w-6 h-6 rounded-full text-white text-[9px] font-bold flex items-center justify-center shrink-0" style={{ background: u.color }}>{u.avatar}</div>
+                  <span className="text-sm text-slate-700 flex-1">{u.name}</span>
+                  <span className="text-xs text-slate-400">{u.role}</span>
+                </label>
+              ))}
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Revisó
-            </label>
-            <input className={inputCls} />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Ejecutó</label>
+              <input
+                value={form.executedBy}
+                onChange={(e) => set("executedBy", e.target.value)}
+                className={fieldCls("executedBy")}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Revisó</label>
+              <input
+                value={form.reviewedBy}
+                onChange={(e) => set("reviewedBy", e.target.value)}
+                className={fieldCls("reviewedBy")}
+              />
+            </div>
           </div>
         </div>
-      </LogSection>
-      <LogSection title="Datos del consultor">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Nombre del consultor
-            </label>
-            <input className={inputCls} />
+      )}
+
+      {step === 4 && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Nombre del consultor</label>
+              <input
+                value={form.consultantName}
+                onChange={(e) => set("consultantName", e.target.value)}
+                className={fieldCls("consultantName")}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Especialidad</label>
+              <input
+                value={form.specialty}
+                onChange={(e) => set("specialty", e.target.value)}
+                className={fieldCls("specialty")}
+              />
+            </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Especialidad
-            </label>
-            <input className={inputCls} />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Elaborado por</label>
+            <input
+              value={form.elaboratedBy}
+              onChange={(e) => set("elaboratedBy", e.target.value)}
+              className={fieldCls("elaboratedBy")}
+            />
           </div>
-          <div className="col-span-2">
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Elaborado por
-            </label>
-            <input className={inputCls} />
+          <div className="p-4 bg-sky-50 rounded-xl border border-sky-100">
+            <p className="text-xs font-semibold text-sky-700 uppercase tracking-wide mb-2">Resumen</p>
+            <div className="space-y-1 text-sm text-slate-700">
+              <p><span className="text-slate-400">Ubicación:</span> {form.location || "—"}</p>
+              <p><span className="text-slate-400">Fecha:</span> {form.date || "—"}</p>
+              <p><span className="text-slate-400">Participantes:</span> {form.participants.length} seleccionados</p>
+            </div>
           </div>
         </div>
-      </LogSection>
-      <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
-        <Button variant="secondary" onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button type="submit">Generar bitácora</Button>
-      </div>
-    </form>
+      )}
+    </WizardModal>
   )
 }
 
@@ -991,59 +1124,175 @@ export function Meetings() {
           </tbody>
         </table>
       </div>
-      <Modal
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        title="Programar reunión"
-      >
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setShowModal(false)
-          }}
-        >
-          {["Tema", "Lugar"].map((l) => (
-            <div key={l}>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                {l}
-              </label>
-              <input className={inputCls} />
-            </div>
-          ))}
+      {showModal && (
+        <MeetingWizard onClose={() => setShowModal(false)} />
+      )}
+    </PageShell>
+  )
+}
+
+function MeetingWizard({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState(0)
+  const { validate, getFieldError, fieldCls } = useWizardValidation()
+  const [form, setForm] = useState({
+    topic: "",
+    project: projects[0]?.id || "",
+    date: "",
+    time: "",
+    location: "",
+    participants: [] as string[],
+  })
+
+  const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }))
+
+  function toggleParticipant(id: string) {
+    setForm((prev) => ({
+      ...prev,
+      participants: prev.participants.includes(id)
+        ? prev.participants.filter((u) => u !== id)
+        : [...prev.participants, id],
+    }))
+  }
+
+  function handleFinish() {
+    if (!validate(form, {
+      topic: { required: true, label: "Tema de la reunión" },
+      project: { required: true, label: "Proyecto" },
+    })) return
+    onClose()
+  }
+
+  return (
+    <WizardModal
+      isOpen
+      onClose={onClose}
+      title="Programar reunión"
+      steps={[
+        { label: "Tema y proyecto" },
+        { label: "Fecha y lugar" },
+        { label: "Participantes" },
+      ]}
+      currentStep={step}
+      onStepChange={setStep}
+      onFinish={handleFinish}
+      finishLabel="Programar reunión"
+    >
+      {step === 0 && (
+        <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Proyecto
+              Tema / Objetivo <span className="text-red-500">*</span>
             </label>
-            <select className={inputCls}>
+            <input
+              type="text"
+              value={form.topic}
+              onChange={(e) => set("topic", e.target.value)}
+              placeholder="Tema de la reunión"
+              className={fieldCls("topic")}
+            />
+            {getFieldError("topic") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("topic")}</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={form.project}
+              onChange={(e) => set("project", e.target.value)}
+              className={fieldCls("project")}
+            >
               {projects.map((p) => (
-                <option key={p.id}>{p.name}</option>
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
+            {getFieldError("project") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
+            )}
           </div>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Fecha
-              </label>
-              <input type="date" className={inputCls} />
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha</label>
+              <input
+                type="date"
+                value={form.date}
+                onChange={(e) => set("date", e.target.value)}
+                className={fieldCls("date")}
+              />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Hora
-              </label>
-              <input type="time" className={inputCls} />
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Hora</label>
+              <input
+                type="time"
+                value={form.time}
+                onChange={(e) => set("time", e.target.value)}
+                className={fieldCls("time")}
+              />
             </div>
           </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setShowModal(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit">Programar</Button>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Lugar / Plataforma</label>
+            <input
+              type="text"
+              value={form.location}
+              onChange={(e) => set("location", e.target.value)}
+              placeholder="Ej: Sala de reuniones / Zoom"
+              className={fieldCls("location")}
+            />
           </div>
-        </form>
-      </Modal>
-    </PageShell>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Participantes</label>
+            <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
+              {users.map((u) => (
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-2.5 p-2 rounded-lg cursor-pointer border transition-colors ${
+                    form.participants.includes(u.id)
+                      ? "border-sky-200 bg-sky-50"
+                      : "border-slate-100 hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.participants.includes(u.id)}
+                    onChange={() => toggleParticipant(u.id)}
+                    className="accent-sky-500"
+                  />
+                  <div className="w-6 h-6 rounded-full text-white text-[9px] font-bold flex items-center justify-center shrink-0" style={{ background: u.color }}>{u.avatar}</div>
+                  <span className="text-sm text-slate-700 flex-1">{u.name}</span>
+                  <span className="text-xs text-slate-400">{u.role}</span>
+                </label>
+              ))}
+            </div>
+            {form.participants.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {form.participants.map((id) => {
+                  const u = users.find((u) => u.id === id)!
+                  return (
+                    <span key={id} className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-0.5 rounded-full text-xs font-medium text-white" style={{ background: u.color }}>
+                      <span className="text-[10px]">{u.avatar}</span>
+                      {u.name.split(" ")[0]}
+                      <button type="button" onClick={() => toggleParticipant(id)} className="opacity-70 hover:opacity-100 ml-0.5">×</button>
+                    </span>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </WizardModal>
   )
 }
 

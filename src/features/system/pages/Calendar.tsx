@@ -3,7 +3,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { meetings, projects, users } from "@/features/system/data/mockData";
 import { AvatarGroup } from "@/features/system/components/ui/Avatar";
 import Button from "@/features/system/components/ui/Button";
-import Modal from "@/features/system/components/ui/Modal";
+import WizardModal from "@/features/system/components/ui/WizardModal";
+import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation";
 
 const MONTHS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
 const DAYS = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
@@ -200,21 +201,143 @@ export default function Calendar() {
         )}
       </AnimatePresence>
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Programar reunión" size="md">
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setShowModal(false); setSelectedParticipants([]); }}>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Tema / Objetivo</label><input className={inputCls} placeholder="Tema de la reunión" /></div>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Proyecto</label><select className={inputCls}>{projects.map((p) => <option key={p.id}>{p.name}</option>)}</select></div>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha</label><input type="date" className={inputCls} /></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Hora</label><input type="time" className={inputCls} /></div>
+      {showModal && (
+        <CalendarMeetingWizard
+          onClose={() => { setShowModal(false); setSelectedParticipants([]); }}
+          selectedParticipants={selectedParticipants}
+          toggleParticipant={toggleParticipant}
+        />
+      )}
+    </div>
+  );
+}
+
+function CalendarMeetingWizard({
+  onClose,
+  selectedParticipants,
+  toggleParticipant,
+}: {
+  onClose: () => void;
+  selectedParticipants: string[];
+  toggleParticipant: (id: string) => void;
+}) {
+  const [step, setStep] = useState(0);
+  const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const [form, setForm] = useState({
+    topic: "",
+    project: projects[0]?.id || "",
+    date: "",
+    time: "",
+    location: "",
+  });
+
+  const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
+
+  function handleFinish() {
+    if (!validate(form, {
+      topic: { required: true, label: "Tema de la reunión" },
+      project: { required: true, label: "Proyecto" },
+    })) return;
+    onClose();
+  }
+
+  return (
+    <WizardModal
+      isOpen
+      onClose={onClose}
+      title="Programar reunión"
+      steps={[
+        { label: "Tema y proyecto" },
+        { label: "Fecha y lugar" },
+        { label: "Participantes" },
+      ]}
+      currentStep={step}
+      onStepChange={setStep}
+      onFinish={handleFinish}
+      finishLabel="Programar reunión"
+    >
+      {step === 0 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Tema / Objetivo <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={form.topic}
+              onChange={(e) => set("topic", e.target.value)}
+              placeholder="Tema de la reunión"
+              className={fieldCls("topic")}
+            />
+            {getFieldError("topic") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("topic")}</p>
+            )}
           </div>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Lugar / Plataforma</label><input className={inputCls} placeholder="Ej: Sala de reuniones / Zoom" /></div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={form.project}
+              onChange={(e) => set("project", e.target.value)}
+              className={fieldCls("project")}
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            {getFieldError("project") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha</label>
+              <input type="date" value={form.date} onChange={(e) => set("date", e.target.value)} className={fieldCls("date")} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Hora</label>
+              <input type="time" value={form.time} onChange={(e) => set("time", e.target.value)} className={fieldCls("time")} />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Lugar / Plataforma</label>
+            <input
+              type="text"
+              value={form.location}
+              onChange={(e) => set("location", e.target.value)}
+              placeholder="Ej: Sala de reuniones / Zoom"
+              className={fieldCls("location")}
+            />
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">Participantes</label>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
               {users.map((u) => (
-                <label key={u.id} className={`flex items-center gap-2.5 p-2 rounded-lg cursor-pointer border transition-colors ${selectedParticipants.includes(u.id) ? "border-sky-200 bg-sky-50" : "border-slate-100 hover:bg-slate-50"}`}>
-                  <input type="checkbox" checked={selectedParticipants.includes(u.id)} onChange={() => toggleParticipant(u.id)} className="accent-sky-500" />
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-2.5 p-2 rounded-lg cursor-pointer border transition-colors ${
+                    selectedParticipants.includes(u.id)
+                      ? "border-sky-200 bg-sky-50"
+                      : "border-slate-100 hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedParticipants.includes(u.id)}
+                    onChange={() => toggleParticipant(u.id)}
+                    className="accent-sky-500"
+                  />
                   <div className="w-6 h-6 rounded-full text-white text-[9px] font-bold flex items-center justify-center shrink-0" style={{ background: u.color }}>{u.avatar}</div>
                   <span className="text-sm text-slate-700 flex-1">{u.name}</span>
                   <span className="text-xs text-slate-400">{u.role}</span>
@@ -236,12 +359,8 @@ export default function Calendar() {
               </div>
             )}
           </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setShowModal(false)}>Cancelar</Button>
-            <Button type="submit">Programar reunión</Button>
-          </div>
-        </form>
-      </Modal>
-    </div>
+        </div>
+      )}
+    </WizardModal>
   );
 }
