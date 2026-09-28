@@ -1,19 +1,26 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { meetings, projects, users } from "@/features/system/data/mockData";
 import { AvatarGroup } from "@/features/system/components/ui/Avatar";
 import Button from "@/features/system/components/ui/Button";
 import WizardModal from "@/features/system/components/ui/WizardModal";
 import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation";
+import { useData } from "@/features/system/context/DataContext";
+import { useAccess } from "@/features/system/security/useAccess";
+import { newId } from "@/features/system/services/repository";
+import type { Meeting } from "@/features/system/data/types";
 
 const MONTHS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
 const DAYS = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
-const inputCls = "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400";
 
 export default function Calendar() {
+  const navigate = useNavigate();
+  const { state, saveMeeting } = useData();
+  const access = useAccess();
+
   const [year, setYear] = useState(2026);
-  const [month, setMonth] = useState(8);
-  const [selected, setSelected] = useState<typeof meetings[0] | null>(null);
+  const [month, setMonth] = useState(8); // Septiembre 2026
+  const [selected, setSelected] = useState<Meeting | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [selectedParticipants, setSelectedParticipants] = useState<string[]>([]);
   const [meetingFiles, setMeetingFiles] = useState<{ name: string; size: string }[]>([
@@ -21,15 +28,34 @@ export default function Calendar() {
     { name: "Presentacion_avances.pptx", size: "2.4 MB" },
   ]);
 
+  const userMeetings = access.meetings;
+  const userVisits = access.visits;
+
+  // Combination of accessible meetings and visits mapped to calendar format
+  const calendarEvents: Meeting[] = [
+    ...userMeetings,
+    ...userVisits.map((v) => ({
+      id: v.id,
+      project: v.project,
+      date: v.date,
+      time: "09:00",
+      topic: `Visita: ${v.location}`,
+      location: v.location,
+      participants: [v.responsible, ...(v.participants || [])],
+      type: "visit" as const,
+      files: [],
+    })),
+  ];
+
   const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-  function prev() { if (month === 0) { setMonth(11); setYear(y => y - 1); } else setMonth(m => m - 1); }
-  function next() { if (month === 11) { setMonth(0); setYear(y => y + 1); } else setMonth(m => m + 1); }
+  function prev() { if (month === 0) { setMonth(11); setYear((y) => y - 1); } else setMonth((m) => m - 1); }
+  function next() { if (month === 11) { setMonth(0); setYear((y) => y + 1); } else setMonth((m) => m + 1); }
 
   function eventsOnDay(day: number) {
     const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    return meetings.filter((m) => m.date === dateStr);
+    return calendarEvents.filter((m) => m.date === dateStr);
   }
 
   function toggleParticipant(id: string) {
@@ -43,6 +69,8 @@ export default function Calendar() {
   const today = new Date();
   const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
   const todayDate = today.getDate();
+
+  const canCreateMeeting = access.hasPermission("MEETING_CREATE") && access.projects.some((p) => access.canManageProject(p.id));
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
@@ -63,11 +91,13 @@ export default function Calendar() {
           <div className="flex items-center gap-1.5 text-xs text-slate-500">
             <div className="w-3 h-3 rounded-full bg-amber-400" />Visita de campo
           </div>
-          <Button size="sm" onClick={() => setShowModal(true)}
-            icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>}
-          >
-            Programar reunión
-          </Button>
+          {canCreateMeeting && (
+            <Button size="sm" onClick={() => setShowModal(true)}
+              icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>}
+            >
+              Programar reunión
+            </Button>
+          )}
         </div>
       </div>
 
@@ -141,9 +171,9 @@ export default function Calendar() {
                 <dl className="space-y-2 text-sm mb-4">
                   {[
                     ["Fecha", selected.date],
-                    ["Hora", selected.time],
-                    ["Lugar", selected.location],
-                    ["Proyecto", projects.find((p) => p.id === selected.project)?.name],
+                    ["Hora", selected.time || "—"],
+                    ["Lugar", selected.location || "—"],
+                    ["Proyecto", state.projects.find((p) => p.id === selected.project)?.name || "—"],
                   ].map(([k, v]) => (
                     <div key={k as string} className="flex gap-3">
                       <dt className="text-slate-400 w-20 shrink-0 text-xs">{k}</dt>
@@ -155,6 +185,21 @@ export default function Calendar() {
                   <span className="text-xs text-slate-400 block mb-2">Participantes</span>
                   <AvatarGroup userIds={selected.participants} />
                 </div>
+                {selected.type !== "visit" && (
+                  <div className="pt-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="w-full justify-center"
+                      onClick={() => {
+                        setSelected(null);
+                        navigate(`/app/meetings/${selected.id}`);
+                      }}
+                    >
+                      Ver detalle de reunión y accesos →
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {/* Archivos extras section */}
@@ -191,9 +236,6 @@ export default function Calendar() {
                       </div>
                     </div>
                   ))}
-                  {meetingFiles.length === 0 && (
-                    <p className="text-xs text-slate-400 text-center py-3">Sin archivos adjuntos</p>
-                  )}
                 </div>
               </div>
             </motion.div>
@@ -223,12 +265,18 @@ function CalendarMeetingWizard({
 }) {
   const [step, setStep] = useState(0);
   const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const { state, saveMeeting } = useData();
+  const access = useAccess();
+
+  const manageableProjects = access.projects.filter((p) => access.canManageProject(p.id));
+  const defaultProject = manageableProjects[0]?.id || access.projects[0]?.id || "";
+
   const [form, setForm] = useState({
     topic: "",
-    project: projects[0]?.id || "",
-    date: "",
-    time: "",
-    location: "",
+    project: defaultProject,
+    date: new Date().toISOString().slice(0, 10),
+    time: "10:00",
+    location: "Sala de conferencias / Zoom",
   });
 
   const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
@@ -237,7 +285,20 @@ function CalendarMeetingWizard({
     if (!validate(form, {
       topic: { required: true, label: "Tema de la reunión" },
       project: { required: true, label: "Proyecto" },
+      date: { required: true, label: "Fecha" },
     })) return;
+
+    saveMeeting({
+      id: newId("m"),
+      topic: form.topic.trim(),
+      project: form.project,
+      date: form.date,
+      time: form.time,
+      location: form.location.trim(),
+      participants: selectedParticipants.length > 0 ? selectedParticipants : [access.userId || "u2"],
+      type: "meeting",
+      files: [],
+    });
     onClose();
   }
 
@@ -282,7 +343,7 @@ function CalendarMeetingWizard({
               onChange={(e) => set("project", e.target.value)}
               className={fieldCls("project")}
             >
-              {projects.map((p) => (
+              {manageableProjects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
@@ -323,7 +384,7 @@ function CalendarMeetingWizard({
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">Participantes</label>
             <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
-              {users.map((u) => (
+              {state.users.map((u) => (
                 <label
                   key={u.id}
                   className={`flex items-center gap-2.5 p-2 rounded-lg cursor-pointer border transition-colors ${
@@ -340,14 +401,15 @@ function CalendarMeetingWizard({
                   />
                   <div className="w-6 h-6 rounded-full text-white text-[9px] font-bold flex items-center justify-center shrink-0" style={{ background: u.color }}>{u.avatar}</div>
                   <span className="text-sm text-slate-700 flex-1">{u.name}</span>
-                  <span className="text-xs text-slate-400">{u.role}</span>
+                  <span className="text-xs text-slate-400">{access.roleOfUser(u.id)?.name ?? u.role}</span>
                 </label>
               ))}
             </div>
             {selectedParticipants.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {selectedParticipants.map((id) => {
-                  const u = users.find((u) => u.id === id)!;
+                  const u = state.users.find((x) => x.id === id);
+                  if (!u) return null;
                   return (
                     <span key={id} className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-0.5 rounded-full text-xs font-medium text-white" style={{ background: u.color }}>
                       <span className="text-[10px]">{u.avatar}</span>

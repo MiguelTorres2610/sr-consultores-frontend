@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/features/system/context/AuthContext";
+import type { PermissionKey, RoleKey } from "@/features/system/data/types";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -13,69 +14,98 @@ interface NavItem {
   label: string;
   icon: (props: { className?: string }) => ReactNode;
   path: string;
-  permission?: string;
+  permission?: PermissionKey;
+  /** Roles que pueden ver este item (además del permiso). */
+  roles?: RoleKey[];
 }
 
-const sections: { label: string; items: NavItem[] }[] = [
+interface NavSection {
+  label: string;
+  /** Roles que pueden ver la sección (además del permiso del item). */
+  roles?: RoleKey[];
+  items: NavItem[];
+}
+
+// Menú del sistema: se construye por permisos (qué puede hacer) y por rol
+// (qué módulos le corresponden). Así el Administrador no ve un panel lleno de
+// funciones operativas y el Especialista no ve administración.
+const sections: NavSection[] = [
   {
     label: "PRINCIPAL",
     items: [
       { id: "dashboard", label: "Inicio", icon: HomeIcon, path: "/app/dashboard" },
-      { id: "projects", label: "Proyectos", icon: FolderIcon, path: "/app/projects", permission: "Ver proyectos" },
-      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks", permission: "Ver tareas" },
-      { id: "calendar", label: "Calendario", icon: CalendarIcon, path: "/app/calendar" },
+      { id: "projects", label: "Proyectos", icon: FolderIcon, path: "/app/projects", permission: "PROJECT_VIEW" },
+      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks", permission: "TASK_VIEW", roles: ["GERENTE", "ESPECIALISTA"] },
+      { id: "calendar", label: "Calendario", icon: CalendarIcon, path: "/app/calendar", permission: "CALENDAR_VIEW", roles: ["GERENTE"] },
     ],
   },
   {
     label: "DOCUMENTACIÓN",
+    roles: ["GERENTE", "ESPECIALISTA"],
     items: [
-      { id: "reports", label: "Informes", icon: DocumentTextIcon, path: "/app/reports", permission: "Ver informes" },
-      { id: "logs", label: "Bitácoras", icon: BookIcon, path: "/app/logs", permission: "Ver bitácoras" },
-      { id: "minutes", label: "Actas", icon: ClipboardIcon, path: "/app/minutes" },
-      { id: "emails", label: "Correos", icon: MailIcon, path: "/app/emails", permission: "Ver correos" },
-      { id: "files", label: "Archivos", icon: ArchiveIcon, path: "/app/files", permission: "Gestionar documentos" },
+      { id: "reports", label: "Informes", icon: DocumentTextIcon, path: "/app/reports", permission: "REPORT_VIEW" },
+      { id: "logs", label: "Bitácoras", icon: BookIcon, path: "/app/logs", permission: "LOG_VIEW" },
+      { id: "minutes", label: "Actas", icon: ClipboardIcon, path: "/app/minutes", permission: "MINUTE_VIEW" },
+      { id: "emails", label: "Correos", icon: MailIcon, path: "/app/emails", permission: "EMAIL_VIEW" },
+      { id: "files", label: "Archivos", icon: ArchiveIcon, path: "/app/files", permission: "DOC_VIEW" },
     ],
   },
   {
     label: "ACTIVIDADES",
+    roles: ["GERENTE", "ESPECIALISTA"],
     items: [
-      { id: "meetings", label: "Reuniones", icon: UsersIcon, path: "/app/meetings", permission: "Ver reuniones" },
-      { id: "fieldvisits", label: "Visitas de campo", icon: MapPinIcon, path: "/app/fieldvisits", permission: "Ver visitas" },
+      { id: "meetings", label: "Reuniones", icon: UsersIcon, path: "/app/meetings", permission: "MEETING_VIEW" },
+      { id: "fieldvisits", label: "Visitas de campo", icon: MapPinIcon, path: "/app/fieldvisits", permission: "VISIT_VIEW" },
+    ],
+  },
+  {
+    label: "ACCESOS",
+    roles: ["GERENTE"],
+    items: [
+      { id: "accesses", label: "Accesos concedidos", icon: KeyIcon, path: "/app/accesses", permission: "ACCESS_GRANT" },
     ],
   },
   {
     label: "ANÁLISIS",
+    roles: ["GERENTE"],
     items: [
-      { id: "workload", label: "Carga de trabajo", icon: ChartBarIcon, path: "/app/workload" },
-      { id: "analytics", label: "Reportes", icon: ChartPieIcon, path: "/app/analytics" },
+      { id: "workload", label: "Carga de trabajo", icon: ChartBarIcon, path: "/app/workload", permission: "ANALYTICS_VIEW" },
+      { id: "analytics", label: "Reportes", icon: ChartPieIcon, path: "/app/analytics", permission: "ANALYTICS_VIEW" },
     ],
   },
   {
     label: "ADMINISTRACIÓN",
+    roles: ["ADMIN"],
     items: [
-      { id: "users", label: "Usuarios", icon: UserIcon, path: "/app/users", permission: "Gestionar usuarios" },
-      { id: "roles", label: "Roles y permisos", icon: ShieldIcon, path: "/app/roles", permission: "Gestionar roles" },
-      { id: "settings", label: "Configuración", icon: CogIcon, path: "/app/settings", permission: "Configuración" },
+      { id: "users", label: "Usuarios", icon: UserIcon, path: "/app/users", permission: "USER_MANAGE" },
+      { id: "roles", label: "Roles y permisos", icon: ShieldIcon, path: "/app/roles", permission: "ROLE_MANAGE" },
+      { id: "settings", label: "Configuración", icon: CogIcon, path: "/app/settings", permission: "SETTINGS" },
     ],
   },
 ];
 
-const sidebarPageMap: Record<string, string> = {
-  "/app/project-detail": "projects",
-};
+function KeyIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-11.546 3.054A4 4 0 1112 12H8" /></svg>;
+}
 
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { hasPermission } = useAuth();
+  const { hasPermission, role } = useAuth();
 
   const currentPath = location.pathname;
-  const activeId = sidebarPageMap[currentPath] || currentPath.replace("/app/", "") || "dashboard";
+  const activeId = currentPath.replace("/app/", "").split("/")[0] || "dashboard";
+
+  const roleKey = role?.key;
+  const inRole = (roles?: RoleKey[]) => !roles || (!!roleKey && roles.includes(roleKey));
 
   const visibleSections = sections
+    .filter((section) => inRole(section.roles))
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => !item.permission || hasPermission(item.permission)),
+      items: section.items.filter(
+        (item) => inRole(item.roles) && (!item.permission || hasPermission(item.permission))
+      ),
     }))
     .filter((section) => section.items.length > 0);
 

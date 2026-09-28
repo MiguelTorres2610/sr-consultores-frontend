@@ -2,35 +2,41 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import Button from "@/features/system/components/ui/Button";
 import { useAuth } from "@/features/system/context/AuthContext";
-import { users, roles } from "@/features/system/data/mockData";
+import { useData } from "@/features/system/context/DataContext";
 
-const demoCredentials = [
-  { roleId: "role1", email: "carlos@srconsultores.com", password: "admin123", color: "#0EA5E9", icon: "🔵" },
-  { roleId: "role2", email: "ana@srconsultores.com", password: "gerente123", color: "#16A34A", icon: "🟢" },
-  { roleId: "role3", email: "maria@srconsultores.com", password: "consul123", color: "#F59E0B", icon: "🟡" },
+const DEMO_EMAILS = [
+  "administrador@srconsultores.com",
+  "gerente@srconsultores.com",
+  "especialista@srconsultores.com",
 ];
 
 export default function Login() {
   const { login } = useAuth();
+  const { state } = useData();
+  const { users, roles } = state;
   const [loading, setLoading] = useState(false);
-  const [selectedUser, setSelectedUser] = useState(users[0].id);
-  const [email, setEmail] = useState(users[0].email);
-  const [password, setPassword] = useState("admin123");
+  const [selectedUser, setSelectedUser] = useState(users[0]?.id ?? "");
+  const [email, setEmail] = useState(users[0]?.email ?? "");
+  const [password, setPassword] = useState(users[0]?.password ?? "");
+
+  const demoCredentials = users
+    .filter((u) => DEMO_EMAILS.includes(u.email))
+    .map((u) => ({ user: u, role: roles.find((r) => r.id === u.roleId) }));
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setTimeout(() => {
       login(selectedUser);
-    }, 1200);
+    }, 600);
   }
 
-  function handleDemoClick(cred: typeof demoCredentials[number]) {
-    const user = users.find((u) => u.email === cred.email);
+  function handleDemoClick(userId: string) {
+    const user = users.find((u) => u.id === userId);
     if (user) {
       setSelectedUser(user.id);
-      setEmail(cred.email);
-      setPassword(cred.password);
+      setEmail(user.email);
+      setPassword(user.password);
     }
   }
 
@@ -104,14 +110,13 @@ export default function Login() {
             <div className="mt-6 pt-6 border-t border-slate-100">
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Credenciales de demostración</p>
               <div className="space-y-2">
-                {demoCredentials.map((cred) => {
-                  const role = roles.find((r) => r.id === cred.roleId);
-                  const isSelected = users.find((u) => u.id === selectedUser)?.email === cred.email;
+                {demoCredentials.map(({ user: cred, role }) => {
+                  const isSelected = selectedUser === cred.id;
                   return (
                     <button
-                      key={cred.roleId}
+                      key={cred.id}
                       type="button"
-                      onClick={() => handleDemoClick(cred)}
+                      onClick={() => handleDemoClick(cred.id)}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all text-left ${
                         isSelected
                           ? "border-sky-300 bg-sky-50 ring-1 ring-sky-200"
@@ -122,10 +127,10 @@ export default function Login() {
                         className="w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold text-white shrink-0"
                         style={{ background: cred.color }}
                       >
-                        {cred.email[0].toUpperCase()}
+                        {cred.avatar}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-700 truncate">{role?.name}</p>
+                        <p className="text-sm font-medium text-slate-700 truncate">{role?.name} · {cred.name}</p>
                         <p className="text-xs text-slate-400 truncate">{cred.email} / {cred.password}</p>
                       </div>
                       {isSelected && (

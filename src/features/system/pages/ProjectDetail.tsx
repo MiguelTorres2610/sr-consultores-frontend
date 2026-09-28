@@ -9,9 +9,26 @@ import TimeBar, { calcTimeProgress } from "@/features/system/components/ui/TimeB
 import ProgressBar from "@/features/system/components/ui/ProgressBar";
 import Avatar, { AvatarGroup } from "@/features/system/components/ui/Avatar";
 import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation";
-import { projects as initialProjects, tasks, reports, documents, logEntries, minutes, meetings, fieldVisits, emails, users, reportVersions, reportReviews } from "@/features/system/data/mockData";
+import { useData } from "@/features/system/context/DataContext";
+import { useAccess } from "@/features/system/security/useAccess";
+import RestrictedNotice from "@/features/system/components/access/RestrictedNotice";
+import AccessPanel from "@/features/system/components/access/AccessPanel";
+import type { PermissionKey, Project, Task } from "@/features/system/data/types";
+import { newId } from "@/features/system/services/repository";
 
-const TABS = ["Resumen", "Tareas", "Informes", "Documentos", "Archivos generales", "Bitácoras", "Actas", "Reuniones", "Visitas", "Correos"];
+type TabDef = { label: string; permission?: PermissionKey };
+const TABS: TabDef[] = [
+  { label: "Resumen" },
+  { label: "Tareas", permission: "TASK_VIEW" },
+  { label: "Informes", permission: "REPORT_VIEW" },
+  { label: "Documentos", permission: "DOC_VIEW" },
+  { label: "Archivos generales", permission: "DOC_VIEW" },
+  { label: "Bitácoras", permission: "LOG_VIEW" },
+  { label: "Actas", permission: "MINUTE_VIEW" },
+  { label: "Reuniones", permission: "MEETING_VIEW" },
+  { label: "Visitas", permission: "VISIT_VIEW" },
+  { label: "Correos", permission: "EMAIL_VIEW" },
+];
 const inputCls = "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400";
 const thCls = "px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider";
 const tdCls = "px-4 py-3 text-sm text-slate-700";
@@ -20,32 +37,49 @@ export default function ProjectDetail() {
   const { id: projectId = "" } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [tab, setTab] = useState("Resumen");
-  const [projectList, setProjectList] = useState(initialProjects);
   const [showEdit, setShowEdit] = useState(false);
-  const [editData, setEditData] = useState<typeof initialProjects[0] | null>(null);
+  const [editData, setEditData] = useState<Project | null>(null);
 
-  const project = projectList.find((p) => p.id === projectId)!;
-  if (!project) return null;
+  const { state, saveProject } = useData();
+  const access = useAccess();
 
-  const manager = users.find((u) => u.id === project.manager)!;
-  const projectTasks = tasks.filter((t) => t.project === projectId);
-  const projectReports = reports.filter((r) => r.project === projectId);
-  const projectDocs = documents.filter((d) => d.project === projectId);
-  const projectLogs = logEntries.filter((l) => l.project === projectId);
-  const projectMinutes = minutes.filter((m) => m.project === projectId);
-  const projectMeetings = meetings.filter((m) => m.project === projectId);
-  const projectVisits = fieldVisits.filter((v) => v.project === projectId);
-  const projectEmails = emails.filter((e) => e.project === projectId);
+  const project = state.projects.find((p) => p.id === projectId);
+  if (!project) {
+    return <RestrictedNotice title="Proyecto no encontrado" message="El proyecto que buscas no existe o fue eliminado." />;
+  }
+  if (!access.canAccessProject(projectId)) {
+    return (
+      <RestrictedNotice
+        title="No tienes acceso a este proyecto"
+        message="No eres el responsable ni un miembro asignado a este proyecto. Un gerente o el administrador puede concederte acceso."
+      />
+    );
+  }
+
+  const manager = state.users.find((u) => u.id === project.manager);
+  const projectTasks = access.tasks.filter((t) => t.project === projectId);
+  const projectReports = state.reports.filter((r) => r.project === projectId);
+  const projectDocs = state.documents.filter((d) => d.project === projectId);
+  const projectLogs = state.logEntries.filter((l) => l.project === projectId);
+  const projectMinutes = access.minutes.filter((m) => m.project === projectId);
+  const projectMeetings = access.meetings.filter((m) => m.project === projectId);
+  const projectVisits = access.visits.filter((v) => v.project === projectId);
+  const projectEmails = state.emails.filter((e) => e.project === projectId);
+
+  const visibleTabs = TABS.filter((t) => !t.permission || access.hasPermission(t.permission));
+  const activeTab = visibleTabs.some((t) => t.label === tab) ? tab : visibleTabs[0]?.label ?? "Resumen";
+  const canManageProject = access.canManageProject(projectId);
 
   const { label: timeLabel, color: timeColor } = calcTimeProgress(project.startDate, project.endDate, project.status === "completed");
 
   function openEdit() {
+    if (!project) return;
     setEditData({ ...project });
     setShowEdit(true);
   }
   function saveEdit() {
     if (!editData) return;
-    setProjectList((prev) => prev.map((p) => p.id === editData.id ? editData : p));
+    saveProject(editData);
     setShowEdit(false);
   }
 
@@ -66,8 +100,9 @@ export default function ProjectDetail() {
             <h1 className="text-xl font-bold text-slate-800 mb-1">{project.name}</h1>
             <p className="text-sm text-slate-500 mb-3">{project.description}</p>
             <div className="flex items-center gap-6 text-xs text-slate-500">
-              <span>Responsable: <b className="text-slate-700">{manager.name}</b></span>
+              <span>Responsable: <b className="text-slate-700">{manager?.name ?? "—"}</b></span>
               <span>Tareas: <b className="text-slate-700">{project.tasksCompleted}/{project.tasks}</b></span>
+              <span>Equipo: <b className="text-slate-700">{project.members.length}</b></span>
             </div>
           </div>
           {/* Time progress panel */}
@@ -92,24 +127,26 @@ export default function ProjectDetail() {
             </div>
           </div>
           <div className="ml-3 shrink-0">
-            <Button variant="secondary" size="sm" onClick={openEdit}
-              icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>}
-            >
-              Editar proyecto
-            </Button>
+            {access.hasPermission("PROJECT_EDIT") && canManageProject && (
+              <Button variant="secondary" size="sm" onClick={openEdit}
+                icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>}
+              >
+                Editar proyecto
+              </Button>
+            )}
           </div>
         </div>
         {/* Tabs */}
         <div className="flex gap-0 overflow-x-auto scrollbar-hide -mb-px">
-          {TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <button
-              key={t}
-              onClick={() => setTab(t)}
+              key={t.label}
+              onClick={() => setTab(t.label)}
               className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 transition-all ${
-                tab === t ? "border-sky-500 text-sky-600" : "border-transparent text-slate-500 hover:text-slate-700"
+                activeTab === t.label ? "border-sky-500 text-sky-600" : "border-transparent text-slate-500 hover:text-slate-700"
               }`}
             >
-              {t}
+              {t.label}
             </button>
           ))}
         </div>
@@ -125,16 +162,16 @@ export default function ProjectDetail() {
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2 }}
           >
-            {tab === "Resumen" && <TabResumen project={project} projectTasks={projectTasks} projectMeetings={projectMeetings} projectDocs={projectDocs} />}
-            {tab === "Tareas" && <TabTareas tasks={projectTasks} />}
-            {tab === "Informes" && <TabInformes reports={projectReports} versions={reportVersions} reviews={reportReviews} />}
-            {tab === "Documentos" && <TabDocumentos docs={projectDocs} />}
-            {tab === "Archivos generales" && <TabArchivosGenerales projectId={projectId} />}
-            {tab === "Bitácoras" && <TabBitacoras logs={projectLogs} />}
-            {tab === "Actas" && <TabActas minutes={projectMinutes} />}
-            {tab === "Reuniones" && <TabReuniones meetings={projectMeetings} />}
-            {tab === "Visitas" && <TabVisitas visits={projectVisits} />}
-            {tab === "Correos" && <TabCorreos emails={projectEmails} />}
+            {activeTab === "Resumen" && <TabResumen project={project} projectTasks={projectTasks} projectMeetings={projectMeetings} projectDocs={projectDocs} />}
+            {activeTab === "Tareas" && <TabTareas tasks={projectTasks} projectId={projectId} />}
+            {activeTab === "Informes" && <TabInformes reports={projectReports} versions={state.reportVersions} reviews={state.reportReviews} projectId={projectId} />}
+            {activeTab === "Documentos" && <TabDocumentos docs={projectDocs} projectId={projectId} />}
+            {activeTab === "Archivos generales" && <TabArchivosGenerales projectId={projectId} />}
+            {activeTab === "Bitácoras" && <TabBitacoras logs={projectLogs} projectId={projectId} />}
+            {activeTab === "Actas" && <TabActas minutes={projectMinutes} projectId={projectId} />}
+            {activeTab === "Reuniones" && <TabReuniones meetings={projectMeetings} projectId={projectId} />}
+            {activeTab === "Visitas" && <TabVisitas visits={projectVisits} projectId={projectId} />}
+            {activeTab === "Correos" && <TabCorreos emails={projectEmails} />}
           </motion.div>
         </AnimatePresence>
       </div>
@@ -153,7 +190,7 @@ export default function ProjectDetail() {
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado del proyecto</label>
-              <select value={editData.status} onChange={(e) => setEditData({ ...editData, status: e.target.value })} className={inputCls}>
+              <select value={editData.status} onChange={(e) => setEditData({ ...editData, status: e.target.value as Project["status"] })} className={inputCls}>
                 <option value="active">Activo</option>
                 <option value="in_progress">En progreso</option>
                 <option value="completed">Finalizado</option>
@@ -252,10 +289,12 @@ function TabResumen({ project, projectTasks, projectMeetings, projectDocs }: any
 }
 
 // --- TAB TAREAS ---
-function TabTareas({ tasks }: any) {
+function TabTareas({ tasks, projectId }: { tasks: any[]; projectId: string }) {
   const navigate = useNavigate();
+  const access = useAccess();
   const [view, setView] = useState<"list" | "kanban">("list");
   const [showModal, setShowModal] = useState(false);
+  const canCreate = access.hasPermission("TASK_CREATE") && access.canManageProject(projectId);
   const columns = ["assigned", "active_task", "in_progress", "review", "finished", "overdue"];
   const colLabels: Record<string, string> = { assigned: "Asignada", active_task: "Activa", in_progress: "En progreso", review: "En revisión", finished: "Finalizada", overdue: "Atrasada" };
   const colColors: Record<string, string> = { assigned: "#94A3B8", active_task: "#6366F1", in_progress: "#0EA5E9", review: "#8B5CF6", finished: "#16A34A", overdue: "#DC2626" };
@@ -272,9 +311,11 @@ function TabTareas({ tasks }: any) {
             </button>
           ))}
         </div>
-        <Button size="sm" onClick={() => setShowModal(true)}
-          icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>}
-        >Crear tarea</Button>
+        {canCreate && (
+          <Button size="sm" onClick={() => setShowModal(true)}
+            icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>}
+          >Crear tarea</Button>
+        )}
       </div>
 
       {view === "list" ? (
@@ -333,17 +374,20 @@ function TabTareas({ tasks }: any) {
         </div>
       )}
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Crear tarea">
-        <NewTaskWizard onClose={() => setShowModal(false)} />
+        <NewTaskWizard projectId={projectId} onClose={() => setShowModal(false)} />
       </Modal>
     </div>
   );
 }
 
 // --- TAB INFORMES ---
-function TabInformes({ reports, versions, reviews }: any) {
+function TabInformes({ reports, versions, reviews, projectId }: any) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const { state } = useData();
+  const access = useAccess();
   const selectedReport = reports.find((r: any) => r.id === selected);
+  const canCreate = access.hasPermission("REPORT_CREATE") && access.canManageProject(projectId);
 
   if (selected && selectedReport) {
     const rVersions = versions.filter((v: any) => v.reportId === selected);
@@ -401,7 +445,7 @@ function TabInformes({ reports, versions, reviews }: any) {
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Informes del proyecto</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Nuevo informe</Button>
+        {canCreate && <Button size="sm" onClick={() => setShowModal(true)}>Nuevo informe</Button>}
       </div>
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
@@ -425,7 +469,7 @@ function TabInformes({ reports, versions, reviews }: any) {
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nuevo informe">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setShowModal(false); }}>
           <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Título</label><input className={inputCls} /></div>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label><select className={inputCls}>{users.map((u) => <option key={u.id}>{u.name}</option>)}</select></div>
+          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label><select className={inputCls}>{state.users.map((u) => <option key={u.id}>{u.name}</option>)}</select></div>
           <div className="flex justify-end gap-3 pt-2"><Button variant="secondary" onClick={() => setShowModal(false)}>Cancelar</Button><Button type="submit">Crear</Button></div>
         </form>
       </Modal>
@@ -434,13 +478,15 @@ function TabInformes({ reports, versions, reviews }: any) {
 }
 
 // --- TAB DOCUMENTOS ---
-function TabDocumentos({ docs }: any) {
+function TabDocumentos({ docs, projectId }: { docs: any[]; projectId: string }) {
   const [showModal, setShowModal] = useState(false);
+  const access = useAccess();
+  const canManage = access.hasPermission("DOC_MANAGE") && access.canManageProject(projectId);
   return (
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Documentos recibidos</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Subir documento</Button>
+        {canManage && <Button size="sm" onClick={() => setShowModal(true)}>Subir documento</Button>}
       </div>
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
@@ -478,6 +524,8 @@ const typeColors: Record<string, string> = { PDF: "bg-red-50 text-red-600", DOCX
 
 function TabArchivosGenerales({ projectId }: { projectId: string }) {
   const [showModal, setShowModal] = useState(false);
+  const access = useAccess();
+  const canManage = access.hasPermission("DOC_MANAGE") && access.canManageProject(projectId);
   const [files] = useState([
     { id: "ag1", name: "Contrato_Addenda_2.pdf", type: "PDF", description: "Addenda contractual número 2", date: "2026-09-01", size: "1.2 MB" },
     { id: "ag2", name: "Planos_DWG_Rev4.dwg", type: "DWG", description: "Planos actualizados revisión 4", date: "2026-09-05", size: "38.4 MB" },
@@ -491,9 +539,11 @@ function TabArchivosGenerales({ projectId }: { projectId: string }) {
           <h3 className="font-semibold text-slate-700">Archivos generales</h3>
           <p className="text-xs text-slate-400 mt-0.5">Archivos del proyecto no clasificados en otras categorías</p>
         </div>
-        <Button size="sm" onClick={() => setShowModal(true)}
-          icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>}
+        {canManage && (
+          <Button size="sm" onClick={() => setShowModal(true)}
+            icon={<svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>}
         >Subir archivo</Button>
+        )}
       </div>
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
@@ -537,9 +587,11 @@ function TabArchivosGenerales({ projectId }: { projectId: string }) {
 }
 
 // --- TAB BITÁCORAS ---
-function TabBitacoras({ logs }: any) {
+function TabBitacoras({ logs, projectId }: { logs: any[]; projectId: string }) {
   const [showModal, setShowModal] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const access = useAccess();
+  const canCreate = access.hasPermission("LOG_CREATE") && access.canManageProject(projectId);
   const log = logs.find((l: any) => l.id === selected);
 
   if (selected && log) {
@@ -558,7 +610,7 @@ function TabBitacoras({ logs }: any) {
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Bitácoras</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Crear bitácora</Button>
+        {canCreate && <Button size="sm" onClick={() => setShowModal(true)}>Crear bitácora</Button>}
       </div>
       <div className="space-y-3">
         {logs.map((l: any) => (
@@ -896,20 +948,79 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 // --- TAB ACTAS ---
-function TabActas({ minutes }: any) {
+function TabActas({ minutes, projectId }: { minutes: any[]; projectId: string }) {
   const [showModal, setShowModal] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const { saveMinute } = useData();
+  const access = useAccess();
+  const canCreate = access.hasPermission("MINUTE_CREATE") && access.canManageProject(projectId);
+  const [form, setForm] = useState({ date: "", description: "", meetingId: "" });
+
+  const projectMeetings = access.meetings.filter((m) => m.project === projectId);
+  const selectedMinute = selected ? minutes.find((m: any) => m.id === selected) : null;
+
+  function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.date || !form.description.trim() || !access.userId) return;
+    const minute = {
+      id: newId("mi"),
+      project: projectId,
+      date: form.date,
+      responsible: access.userId,
+      description: form.description.trim(),
+      meetingId: form.meetingId || undefined,
+    };
+    saveMinute(minute);
+    setForm({ date: "", description: "", meetingId: "" });
+    setShowModal(false);
+    setSelected(minute.id);
+  }
+
+  if (selectedMinute) {
+    const linkedMeeting = selectedMinute.meetingId
+      ? projectMeetings.find((m) => m.id === selectedMinute.meetingId)
+      : null;
+    return (
+      <div className="space-y-5">
+        <button onClick={() => setSelected(null)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 transition-colors">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+          Actas del proyecto
+        </button>
+        <div className="bg-white rounded-xl border border-slate-100 p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h3 className="font-bold text-slate-800">Acta del {selectedMinute.date}</h3>
+              <div className="flex items-center gap-3 mt-2">
+                <Avatar userId={selectedMinute.responsible} size="xs" showName />
+                {linkedMeeting && <span className="text-xs text-slate-400">Reunión: {linkedMeeting.topic}</span>}
+              </div>
+            </div>
+            <Badge status="signed" size="sm" />
+          </div>
+          <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{selectedMinute.description}</p>
+        </div>
+        <AccessPanel
+          resourceType="ACTA"
+          resourceId={selectedMinute.id}
+          projectId={projectId}
+          label={`Acta del ${selectedMinute.date}`}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Actas</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Crear acta</Button>
+        {canCreate && <Button size="sm" onClick={() => setShowModal(true)}>Crear acta</Button>}
       </div>
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
           <thead className="border-b border-slate-100 bg-slate-50"><tr>{["Fecha","Responsable","Descripción",""].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-50">
             {minutes.map((m: any) => (
-              <tr key={m.id} className="hover:bg-slate-50/50">
+              <tr key={m.id} className="hover:bg-slate-50/50 cursor-pointer" onClick={() => setSelected(m.id)}>
                 <td className={`${tdCls} text-slate-400`}>{m.date}</td>
                 <td className={tdCls}><Avatar userId={m.responsible} size="xs" showName /></td>
                 <td className={tdCls}><span className="line-clamp-2">{m.description}</span></td>
@@ -918,11 +1029,25 @@ function TabActas({ minutes }: any) {
             ))}
           </tbody>
         </table>
+        {minutes.length === 0 && <div className="py-12 text-center text-sm text-slate-400">No hay actas registradas para este proyecto.</div>}
       </div>
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Crear acta">
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setShowModal(false); }}>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha</label><input type="date" className={inputCls} /></div>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label><textarea rows={5} className={inputCls} /></div>
+        <form className="space-y-4" onSubmit={handleCreate}>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha</label>
+            <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Reunión relacionada (opcional)</label>
+            <select value={form.meetingId} onChange={(e) => setForm({ ...form, meetingId: e.target.value })} className={inputCls}>
+              <option value="">Sin reunión vinculada</option>
+              {projectMeetings.map((m) => <option key={m.id} value={m.id}>{m.date} · {m.topic}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción / acuerdos</label>
+            <textarea rows={5} required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputCls} placeholder="Resumen de acuerdos y compromisos..." />
+          </div>
           <div className="flex justify-end gap-3 pt-2"><Button variant="secondary" onClick={() => setShowModal(false)}>Cancelar</Button><Button type="submit">Crear</Button></div>
         </form>
       </Modal>
@@ -931,20 +1056,63 @@ function TabActas({ minutes }: any) {
 }
 
 // --- TAB REUNIONES ---
-function TabReuniones({ meetings }: any) {
+function TabReuniones({ meetings, projectId }: { meetings: any[]; projectId: string }) {
+  const navigate = useNavigate();
   const [showModal, setShowModal] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const access = useAccess();
+  const canCreate = access.hasPermission("MEETING_CREATE") && access.canManageProject(projectId);
+
+  const selectedMeeting = selected ? meetings.find((m: any) => m.id === selected) : null;
+
+  if (selectedMeeting) {
+    return (
+      <div className="space-y-5">
+        <button onClick={() => setSelected(null)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 transition-colors">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+          Reuniones del proyecto
+        </button>
+        <div className="bg-white rounded-xl border border-slate-100 p-5">
+          <div className="flex items-start justify-between mb-3">
+            <div>
+              <div className="flex items-center gap-3 mb-2">
+                <span className="inline-flex items-center rounded-full text-[10px] px-1.5 py-0.5 font-medium bg-sky-50 text-sky-700 ring-1 ring-sky-200">Reunión</span>
+                <span className="text-xs text-slate-400">{selectedMeeting.date} · {selectedMeeting.time}</span>
+              </div>
+              <h3 className="font-bold text-slate-800">{selectedMeeting.topic}</h3>
+              <p className="text-sm text-slate-500 mt-1">{selectedMeeting.location}</p>
+            </div>
+            {canCreate && (
+              <Button variant="secondary" size="sm" onClick={() => navigate(`/app/meetings/${selectedMeeting.id}`)}>Ver detalle</Button>
+            )}
+          </div>
+          <div className="pt-4 border-t border-slate-100">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Participantes</p>
+            <AvatarGroup userIds={selectedMeeting.participants} />
+          </div>
+        </div>
+        <AccessPanel
+          resourceType="MEETING"
+          resourceId={selectedMeeting.id}
+          projectId={projectId}
+          label={`Reunión: ${selectedMeeting.topic}`}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Reuniones</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Programar reunión</Button>
+        {canCreate && <Button size="sm" onClick={() => setShowModal(true)}>Programar reunión</Button>}
       </div>
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
           <thead className="border-b border-slate-100 bg-slate-50"><tr>{["Fecha","Hora","Tema","Lugar","Participantes"].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-50">
             {meetings.map((m: any) => (
-              <tr key={m.id} className="hover:bg-slate-50/50">
+              <tr key={m.id} className="hover:bg-slate-50/50 cursor-pointer" onClick={() => setSelected(m.id)}>
                 <td className={`${tdCls} text-slate-400`}>{m.date}</td>
                 <td className={tdCls}>{m.time}</td>
                 <td className={tdCls}><span className="font-medium">{m.topic}</span></td>
@@ -954,19 +1122,24 @@ function TabReuniones({ meetings }: any) {
             ))}
           </tbody>
         </table>
+        {meetings.length === 0 && <div className="py-12 text-center text-sm text-slate-400">No hay reuniones programadas para este proyecto.</div>}
       </div>
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Programar reunión">
-        <MeetingWizard onClose={() => setShowModal(false)} />
+        <MeetingWizard projectId={projectId} onClose={() => setShowModal(false)} />
       </Modal>
     </div>
   );
 }
 
 // --- TAB VISITAS ---
-function TabVisitas({ visits }: any) {
+function TabVisitas({ visits, projectId }: { visits: any[]; projectId: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const { state } = useData();
+  const access = useAccess();
+  const users = state.users;
   const visit = visits.find((v: any) => v.id === selected);
+  const canCreate = access.hasPermission("VISIT_CREATE") && access.canManageProject(projectId);
 
   if (selected && visit) {
     return (
@@ -1012,7 +1185,7 @@ function TabVisitas({ visits }: any) {
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Visitas de campo</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Registrar visita</Button>
+        {canCreate && <Button size="sm" onClick={() => setShowModal(true)}>Registrar visita</Button>}
       </div>
       <div className="space-y-3">
         {visits.map((v: any) => (
@@ -1043,13 +1216,15 @@ function TabVisitas({ visits }: any) {
 }
 
 // --- TAB CORREOS ---
-function TabCorreos({ emails }: any) {
+function TabCorreos({ emails }: { emails: any[] }) {
   const [showModal, setShowModal] = useState(false);
+  const access = useAccess();
+  const canRegister = access.hasPermission("EMAIL_REGISTER");
   return (
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Correos y documentación recibida</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Registrar correo</Button>
+        {canRegister && <Button size="sm" onClick={() => setShowModal(true)}>Registrar correo</Button>}
       </div>
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
@@ -1079,13 +1254,20 @@ function TabCorreos({ emails }: any) {
   );
 }
 
-function NewTaskWizard({ onClose }: { onClose: () => void }) {
+function NewTaskWizard({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const [step, setStep] = useState(0);
   const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const { state, saveTask } = useData();
+  const access = useAccess();
+  const users = state.users;
+  const project = state.projects.find((p) => p.id === projectId);
+  const assignable = users.filter(
+    (u) => project && (u.id === project.manager || project.members.includes(u.id))
+  );
   const [form, setForm] = useState({
     title: "",
     description: "",
-    assignee: users[0]?.id || "",
+    assignee: assignable[0]?.id || "",
     priority: "medium",
     startDate: "",
     dueDate: "",
@@ -1097,7 +1279,23 @@ function NewTaskWizard({ onClose }: { onClose: () => void }) {
   function handleFinish() {
     if (!validate(form, {
       title: { required: true, label: "Título de la tarea" },
+      assignee: { required: true, label: "Responsable" },
     })) return;
+    if (!access.userId) return;
+    saveTask({
+      id: newId("t"),
+      project: projectId,
+      title: form.title.trim(),
+      description: form.description.trim(),
+      assignee: form.assignee,
+      priority: form.priority as Task["priority"],
+      status: "assigned",
+      progress: 0,
+      startDate: form.startDate || new Date().toISOString().slice(0, 10),
+      dueDate: form.dueDate,
+      comment: form.comment.trim(),
+      createdBy: access.userId,
+    });
     onClose();
   }
 
@@ -1151,7 +1349,10 @@ function NewTaskWizard({ onClose }: { onClose: () => void }) {
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label>
             <div className="space-y-2">
-              {users.map((u) => (
+              {assignable.length === 0 && (
+                <p className="text-xs text-slate-400">Este proyecto no tiene miembros asignados.</p>
+              )}
+              {assignable.map((u) => (
                 <label
                   key={u.id}
                   className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer border-2 transition-all ${
@@ -1230,9 +1431,12 @@ function NewTaskWizard({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MeetingWizard({ onClose }: { onClose: () => void }) {
+function MeetingWizard({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const [step, setStep] = useState(0);
   const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const { state, saveMeeting } = useData();
+  const access = useAccess();
+  const users = state.users;
   const [form, setForm] = useState({
     topic: "",
     location: "",
@@ -1253,9 +1457,26 @@ function MeetingWizard({ onClose }: { onClose: () => void }) {
   }
 
   function handleFinish() {
-    if (!validate(form, {
-      topic: { required: true, label: "Tema de la reunión" },
-    })) return;
+    if (!validate(
+      { ...form, participants: form.participants.length ? "ok" : "" },
+      {
+        topic: { required: true, label: "Tema de la reunión" },
+        date: { required: true, label: "Fecha" },
+        participants: { required: true, label: "Al menos un participante" },
+      }
+    )) return;
+    if (!access.userId) return;
+    saveMeeting({
+      id: newId("m"),
+      project: projectId,
+      date: form.date,
+      time: form.time,
+      topic: form.topic.trim(),
+      location: form.location.trim(),
+      participants: form.participants,
+      type: "meeting",
+      files: [],
+    });
     onClose();
   }
 

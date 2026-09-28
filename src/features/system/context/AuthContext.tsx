@@ -1,83 +1,79 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react"
-import { users as mockUsers, roles as mockRoles } from "@/features/system/data/mockData"
-
-interface Role {
-  id: string
-  name: string
-  description: string
-  permissions: number
-  perms: Record<string, boolean>
-}
-
-interface User {
-  id: string
-  name: string
-  email: string
-  roleId: string
-  avatar: string
-  status: string
-  color: string
-}
+// Sesión del prototipo (NO es autenticación real: solo guarda el usuario
+// demostración activo en localStorage para que sobreviva a un refresco).
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode,
+} from "react";
+import { useData } from "@/features/system/context/DataContext";
+import { getItem, setItem, removeItem, STORAGE_KEYS } from "@/features/system/services/localStorageService";
+import { findRole, findUser, hasPermissionIn } from "@/features/system/security/accessControl";
+import type { PermissionKey, Role, User } from "@/features/system/data/types";
 
 interface AuthContextType {
-  user: User | null
-  role: Role | null
-  login: (userId: string) => void
-  logout: () => void
-  hasPermission: (perm: string) => boolean
-  updateUserRole: (userId: string, roleId: string) => void
+  user: User | null;
+  role: Role | null;
+  login: (userId: string) => void;
+  logout: () => void;
+  switchUser: (userId: string) => void;
+  hasPermission: (permission: PermissionKey) => boolean;
+  updateUserRole: (userId: string, roleId: string) => void;
 }
 
-const AuthContext = createContext<AuthContextType | null>(null)
-
-const ALL_PERMS = [
-  "Ver proyectos", "Crear proyectos", "Editar proyectos", "Eliminar proyectos",
-  "Ver tareas", "Crear tareas", "Asignar tareas", "Editar tareas",
-  "Ver informes", "Crear informes", "Revisar informes", "Aprobar informes",
-  "Gestionar documentos", "Ver bitácoras", "Crear bitácoras",
-  "Ver reuniones", "Crear reuniones", "Ver visitas", "Crear visitas",
-  "Ver correos", "Registrar correos", "Gestionar usuarios", "Gestionar roles", "Configuración",
-]
+const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const [rolesState, setRolesState] = useState<Role[]>(mockRoles as Role[])
+  const { state, saveUser } = useData();
+  const [currentUserId, setUserId] = useState<string | null>(() =>
+    getItem<string | null>(STORAGE_KEYS.currentUser, null)
+  );
 
-  const usersWithRoleId = mockUsers.map((u, i) => ({
-    ...u,
-    roleId: i === 0 ? "role1" : i < 3 ? "role2" : "role3",
-  })) as User[]
+  // Persistir la sesión demo (sustituir por JWT en la fase de backend).
+  useEffect(() => {
+    if (currentUserId) setItem(STORAGE_KEYS.currentUser, currentUserId);
+    else removeItem(STORAGE_KEYS.currentUser);
+  }, [currentUserId]);
 
-  const [usersState] = useState<User[]>(usersWithRoleId)
+  const user = findUser(state, currentUserId);
+  const role = findRole(state, user?.roleId);
 
-  const user = usersState.find((u) => u.id === currentUserId) || null
-  const role = user ? rolesState.find((r) => r.id === user.roleId) || null : null
-
-  const login = useCallback((userId: string) => {
-    setCurrentUserId(userId)
-  }, [])
-
-  const logout = useCallback(() => {
-    setCurrentUserId(null)
-  }, [])
+  const login = useCallback((userId: string) => setUserId(userId), []);
+  const switchUser = useCallback((userId: string) => setUserId(userId), []);
+  const logout = useCallback(() => setUserId(null), []);
 
   const hasPermission = useCallback(
-    (perm: string) => {
-      if (!role) return false
-      return role.perms[perm] === true
+    (permission: PermissionKey) => hasPermissionIn(state, currentUserId, permission),
+    [state, currentUserId]
+  );
+
+  const updateUserRole = useCallback(
+    (userId: string, roleId: string) => {
+      const target = findUser(state, userId);
+      if (!target) return;
+      saveUser({
+        ...target,
+        roleId,
+        role: findRole(state, roleId)?.name ?? target.role,
+      });
     },
-    [role]
-  )
+    [state, saveUser]
+  );
 
-  const updateUserRole = useCallback((userId: string, roleId: string) => {
-    setRolesState((prev) => prev)
-  }, [])
+  const value = useMemo<AuthContextType>(
+    () => ({ user, role, login, logout, switchUser, hasPermission, updateUserRole }),
+    [user, role, login, logout, switchUser, hasPermission, updateUserRole]
+  );
 
-  return (
-    <AuthContext.Provider value={{ user, role, login, logout, hasPermission, updateUserRole }}>
-      {children}
-    </AuthContext.Provider>
-  )
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function useLocalStorageUser(): [string | null, (id: string | null) => void] {
+  const stored = getItem<string | null>(STORAGE_KEYS.currentUser, null);
+  const set = useCallback((id: string | null) => {
+    if (id) setItem(STORAGE_KEYS.currentUser, id);
+    else removeItem(STORAGE_KEYS.currentUser);
+    // La lectura se hace en cada render; forzar recarga simple del valor.
+    window.dispatchEvent(new Event("sr-user-changed"));
+  }, []);
+  return [stored, set];
 }
 
 export function useAuth() {

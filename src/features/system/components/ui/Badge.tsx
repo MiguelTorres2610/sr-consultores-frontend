@@ -29,6 +29,8 @@ const configs: Record<string, { label: string; classes: string }> = {
   low: { label: "Baja", classes: "bg-slate-50 text-slate-500 ring-1 ring-slate-200" },
   // Misc
   addressed: { label: "Atendida", classes: "bg-green-50 text-green-700 ring-1 ring-green-200" },
+  access_active: { label: "Activo", classes: "bg-green-50 text-green-700 ring-1 ring-green-200" },
+  access_revoked: { label: "Revocado", classes: "bg-red-50 text-red-700 ring-1 ring-red-200" },
   superseded: { label: "Reemplazada", classes: "bg-slate-100 text-slate-500 ring-1 ring-slate-200" },
   current: { label: "Vigente", classes: "bg-blue-50 text-blue-700 ring-1 ring-blue-200" },
   in_review: { label: "En revisión", classes: "bg-purple-50 text-purple-700 ring-1 ring-purple-200" },
