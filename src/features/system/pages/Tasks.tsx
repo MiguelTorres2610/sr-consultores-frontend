@@ -1,10 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import Badge from "@/features/system/components/ui/Badge";
 import Button from "@/features/system/components/ui/Button";
 import WizardModal from "@/features/system/components/ui/WizardModal";
-import ProgressBar from "@/features/system/components/ui/ProgressBar";
 import TimeBar, { calcTimeProgress } from "@/features/system/components/ui/TimeBar";
 import Avatar from "@/features/system/components/ui/Avatar";
 import RestrictedNotice from "@/features/system/components/access/RestrictedNotice";
@@ -12,37 +11,36 @@ import { useWizardValidation } from "@/features/system/components/ui/useWizardVa
 import { useData } from "@/features/system/context/DataContext";
 import { useAccess } from "@/features/system/security/useAccess";
 import { newId } from "@/features/system/services/repository";
-import type { Task, TaskStatus } from "@/features/system/data/types";
+import { isOverdueTask } from "@/features/system/security/accessControl";
+import type { Task, TaskStatus, TaskEventType } from "@/features/system/data/types";
 
 const thCls = "px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider";
 const tdCls = "px-4 py-3 text-sm text-slate-700";
 const inputCls = "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400";
 
-const ALL_STATUSES: TaskStatus[] = ["assigned", "active_task", "in_progress", "review", "finished", "overdue"];
+// Flujo Classroom: assigned → submitted → approved | returned
+const ALL_STATUSES: TaskStatus[] = ["assigned", "submitted", "returned", "approved"];
 const STATUS_LABELS: Record<TaskStatus, string> = {
   assigned: "Asignada",
-  active_task: "Activa",
-  in_progress: "En progreso",
-  review: "En revisión",
-  finished: "Finalizada",
-  overdue: "Atrasada",
+  submitted: "Pendiente de confirmación",
+  returned: "Devuelta",
+  approved: "Aprobada",
 };
 const STATUS_COLORS: Record<TaskStatus, string> = {
-  assigned: "#94A3B8",
-  active_task: "#6366F1",
-  in_progress: "#0EA5E9",
-  review: "#8B5CF6",
-  finished: "#16A34A",
-  overdue: "#DC2626",
+  assigned: "#0EA5E9",
+  submitted: "#8B5CF6",
+  returned: "#F59E0B",
+  approved: "#16A34A",
 };
 
 export default function Tasks() {
   const { id: taskIdParam } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { state, saveTask } = useData();
+  const { state } = useData();
   const access = useAccess();
 
   const [view, setView] = useState<"list" | "kanban">("list");
+  const [search, setSearch] = useState("");
   const [filterProject, setFilterProject] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterPriority, setFilterPriority] = useState("all");
@@ -52,11 +50,13 @@ export default function Tasks() {
   const userTasks = access.tasks;
   const userProjects = access.projects;
 
+  const q = search.trim().toLowerCase();
   const filtered = userTasks.filter((t) => {
     const mp = filterProject === "all" || t.project === filterProject;
     const ms = filterStatus === "all" || t.status === filterStatus;
     const mpr = filterPriority === "all" || t.priority === filterPriority;
-    return mp && ms && mpr;
+    const mq = !q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q);
+    return mp && ms && mpr && mq;
   });
 
   const activeColumns = ALL_STATUSES.filter((c) => userTasks.some((t) => t.status === c));
@@ -83,195 +83,32 @@ export default function Tasks() {
       );
     }
 
-    const project = state.projects.find((p) => p.id === task.project);
-    const tp = calcTimeProgress(task.startDate, task.dueDate, task.status === "finished");
-    const canUpdate = access.canUpdateTask(task);
-
     return (
-      <div className="p-6 max-w-4xl mx-auto">
-        <button
-          onClick={() => {
-            setTaskId("");
-            if (taskIdParam) navigate("/app/tasks");
-          }}
-          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors"
-        >
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-          </svg>
-          Volver a tareas
-        </button>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-5">
-            <div className="bg-white rounded-xl border border-slate-100 p-6">
-              <div className="flex items-start justify-between mb-4">
-                <h1 className="text-lg font-bold text-slate-800">{task.title}</h1>
-                <Badge status={task.status} />
-              </div>
-              <p className="text-sm text-slate-600 leading-relaxed mb-5">{task.description}</p>
-
-              {/* Status and Progress Update Controls if user is allowed */}
-              {canUpdate && (
-                <div className="mb-6 p-4 bg-sky-50/60 border border-sky-100 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-sky-800 uppercase tracking-wide">
-                      Actualizar estado y progreso
-                    </p>
-                    <span className="text-[11px] text-sky-600">
-                      {access.roleKey === "ESPECIALISTA" ? "Como asignado a la tarea" : "Como responsable"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">Estado</label>
-                      <select
-                        value={task.status}
-                        onChange={(e) => {
-                          const newStatus = e.target.value as TaskStatus;
-                          const newProg = newStatus === "finished" ? 100 : task.progress;
-                          saveTask({ ...task, status: newStatus, progress: newProg });
-                        }}
-                        className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none"
-                      >
-                        {ALL_STATUSES.map((s) => (
-                          <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">
-                        Progreso: {task.progress}%
-                      </label>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={task.progress}
-                        onChange={(e) => {
-                          const p = Number(e.target.value);
-                          const newStatus = p === 100 ? "finished" : (task.status === "assigned" ? "active_task" : task.status);
-                          saveTask({ ...task, progress: p, status: newStatus });
-                        }}
-                        className="w-full accent-sky-500"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="mb-5">
-                <div className="flex justify-between text-xs text-slate-500 mb-2">
-                  <span>Progreso</span>
-                  <span className="font-bold text-slate-700">{task.progress}%</span>
-                </div>
-                <ProgressBar value={task.progress} />
-              </div>
-
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Tiempo restante</p>
-                <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "finished"} />
-                <div className="flex justify-between text-xs text-slate-400 mt-2">
-                  <span>Inicio: {task.startDate}</span>
-                  <span>Límite: {task.dueDate}</span>
-                </div>
-              </div>
-
-              {task.comment && (
-                <div className="mt-5 p-4 bg-amber-50 border border-amber-100 rounded-xl">
-                  <p className="text-xs font-semibold text-amber-700 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
-                    </svg>
-                    Comentario para el especialista
-                  </p>
-                  <p className="text-sm text-amber-800 leading-relaxed">{task.comment}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-white rounded-xl border border-slate-100 p-5">
-              <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de actividad</h3>
-              <div className="space-y-4">
-                {[
-                  { text: "Tarea creada y asignada", user: task.createdBy || project?.manager || "u2", time: task.startDate },
-                  { text: `Estado actual: ${STATUS_LABELS[task.status]}`, user: task.assignee, time: "Reciente" },
-                  { text: `Progreso al ${task.progress}%`, user: task.assignee, time: "Reciente" },
-                ].map((a, i) => (
-                  <div key={i} className="flex items-start gap-3">
-                    <Avatar userId={a.user} size="sm" />
-                    <div>
-                      <p className="text-xs text-slate-600">{a.text}</p>
-                      <p className="text-xs text-slate-400">{a.time}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="bg-white rounded-xl border border-slate-100 p-5">
-              <h3 className="font-semibold text-slate-700 mb-4 text-sm">Detalles</h3>
-              <dl className="space-y-3 text-sm">
-                <div className="flex gap-2 items-center">
-                  <dt className="text-slate-400 text-xs w-24 shrink-0">Proyecto</dt>
-                  <dd className="text-slate-700 text-xs font-medium flex-1">
-                    {project ? (
-                      <button
-                        onClick={() => navigate(`/app/projects/${project.id}`)}
-                        className="text-sky-600 hover:underline"
-                      >
-                        {project.name}
-                      </button>
-                    ) : "—"}
-                  </dd>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <dt className="text-slate-400 text-xs w-24 shrink-0">Responsable</dt>
-                  <dd className="text-slate-700 text-xs font-medium flex-1">
-                    <Avatar userId={task.assignee} showName size="xs" />
-                  </dd>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <dt className="text-slate-400 text-xs w-24 shrink-0">Prioridad</dt>
-                  <dd className="text-slate-700 text-xs font-medium flex-1">
-                    <Badge status={task.priority} size="sm" />
-                  </dd>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <dt className="text-slate-400 text-xs w-24 shrink-0">Estado</dt>
-                  <dd className="text-slate-700 text-xs font-medium flex-1">
-                    <Badge status={task.status} size="sm" />
-                  </dd>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <dt className="text-slate-400 text-xs w-24 shrink-0">Fecha inicio</dt>
-                  <dd className="text-slate-700 text-xs font-medium flex-1">{task.startDate}</dd>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <dt className="text-slate-400 text-xs w-24 shrink-0">Fecha límite</dt>
-                  <dd className="text-slate-700 text-xs font-medium flex-1">{task.dueDate}</dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="bg-white rounded-xl border border-slate-100 p-5">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Tiempo restante</p>
-              <p className="text-lg font-bold" style={{ color: tp.color }}>{tp.label}</p>
-              <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "finished"} size="sm" />
-            </div>
-          </div>
-        </div>
-      </div>
+      <TaskDetail
+        task={task}
+        onBack={() => {
+          setTaskId("");
+          if (taskIdParam) navigate("/app/tasks");
+        }}
+      />
     );
   }
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-5">
       <div className="flex flex-wrap gap-3 items-center justify-between">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 items-center">
+          <div className="relative">
+            <svg className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+            </svg>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar tareas..."
+              className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600 w-44"
+            />
+          </div>
           <select
             value={filterProject}
             onChange={(e) => setFilterProject(e.target.value)}
@@ -330,7 +167,7 @@ export default function Tasks() {
           <table className="w-full">
             <thead className="border-b border-slate-100 bg-slate-50">
               <tr>
-                {["Tarea", "Proyecto", "Responsable", "Prioridad", "Estado", "Tiempo restante", "Progreso"].map((h) => (
+                {["Tarea", "Proyecto", "Responsable", "Prioridad", "Estado", "Tiempo restante"].map((h) => (
                   <th key={h} className={thCls}>{h}</th>
                 ))}
               </tr>
@@ -338,7 +175,8 @@ export default function Tasks() {
             <tbody className="divide-y divide-slate-50">
               {filtered.map((t, i) => {
                 const project = state.projects.find((p) => p.id === t.project);
-                const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finished");
+                const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "approved");
+                const overdue = isOverdueTask(t);
                 return (
                   <motion.tr
                     key={t.id}
@@ -351,13 +189,17 @@ export default function Tasks() {
                     <td className={tdCls}><span className="text-slate-400 text-xs">{project?.name}</span></td>
                     <td className={tdCls}><Avatar userId={t.assignee} size="xs" showName /></td>
                     <td className={tdCls}><Badge status={t.priority} size="sm" /></td>
-                    <td className={tdCls}><Badge status={t.status} size="sm" /></td>
                     <td className={tdCls}>
-                      <div className="min-w-[100px]">
-                        <TimeBar startDate={t.startDate} endDate={t.dueDate} completed={t.status === "finished"} size="sm" />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge status={t.status} size="sm" />
+                        {overdue && <Badge status="overdue" size="sm" />}
                       </div>
                     </td>
-                    <td className={`${tdCls} w-24`}><ProgressBar value={t.progress} size="sm" showLabel /></td>
+                    <td className={tdCls}>
+                      <div className="min-w-[100px]">
+                        <TimeBar startDate={t.startDate} endDate={t.dueDate} completed={t.status === "approved"} size="sm" />
+                      </div>
+                    </td>
                   </motion.tr>
                 );
               })}
@@ -365,7 +207,7 @@ export default function Tasks() {
           </table>
           {filtered.length === 0 && (
             <div className="py-12 text-center text-sm text-slate-400">
-              No se encontraron tareas según los filtros seleccionados.
+              No se encontraron tareas según los filtros o la búsqueda.
             </div>
           )}
         </div>
@@ -385,7 +227,7 @@ export default function Tasks() {
                 <div className="space-y-2">
                   {colTasks.map((t) => {
                     const project = state.projects.find((p) => p.id === t.project);
-                    const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finished");
+                    const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "approved");
                     return (
                       <div
                         key={t.id}
@@ -398,8 +240,7 @@ export default function Tasks() {
                           <Badge status={t.priority} size="sm" />
                           <Avatar userId={t.assignee} size="xs" />
                         </div>
-                        <p className="text-[10px] font-medium mb-1" style={{ color: tp.color }}>{tp.label}</p>
-                        <ProgressBar value={t.progress} size="sm" />
+                        <p className="text-[10px] font-medium" style={{ color: tp.color }}>{tp.label}</p>
                       </div>
                     );
                   })}
@@ -417,13 +258,466 @@ export default function Tasks() {
   );
 }
 
+const EVENT_LABELS: Record<TaskEventType, string> = {
+  created: "Tarea creada",
+  assigned: "Reasignada",
+  status_changed: "Cambio de estado",
+  returned: "Devuelta con observaciones",
+  attachment: "Archivo adjunto",
+};
+
+function eventDescription(e: { type: TaskEventType; from?: string; to?: string; text?: string; fileName?: string }): string {
+  if (e.type === "status_changed" && e.from && e.to) {
+    return `${STATUS_LABELS[e.from as TaskStatus] ?? e.from} → ${STATUS_LABELS[e.to as TaskStatus] ?? e.to}`;
+  }
+  if (e.type === "attachment" && e.fileName) return `Adjuntó "${e.fileName}"`;
+  return EVENT_LABELS[e.type];
+}
+
+// ------------------------------------------------------------
+// DETALLE DE TAREA — flujo Classroom: trabajo + entrega + revisión
+// ------------------------------------------------------------
+function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
+  const { state, saveTask, addTaskAttachment, removeTaskAttachment, notify } = useData();
+  const access = useAccess();
+  const navigate = useNavigate();
+
+  const [commentText, setCommentText] = useState("");
+  const [returnMode, setReturnMode] = useState(false);
+  const [returnNote, setReturnNote] = useState("");
+
+  const project = state.projects.find((p) => p.id === task.project);
+  const actor = access.userId;
+  const today = new Date().toISOString().slice(0, 10);
+  const tp = calcTimeProgress(task.startDate, task.dueDate, task.status === "approved");
+  const overdue = isOverdueTask(task);
+
+  const canUpdate = access.canUpdateTask(task);
+  const canSubmit = access.canSubmitTask(task);
+  const canReview = access.canReviewTask(task);
+  // El asignado sube sus archivos mientras la tarea está viva (no entregada ni aprobada).
+  const isAssignee = actor === task.assignee;
+  const workEditable =
+    isAssignee &&
+    access.hasPermission("TASK_UPDATE_OWN") &&
+    (task.status === "assigned" || task.status === "returned");
+
+  function apply(patch: Partial<Task>) {
+    if (!actor) return;
+    const next: Task = { ...task, ...patch, updatedBy: actor, updatedAt: today };
+    saveTask(next, actor);
+  }
+
+  function submitWork() {
+    apply({ status: "submitted" });
+  }
+
+  function approve() {
+    apply({ status: "approved" });
+    setReturnMode(false);
+    setReturnNote("");
+  }
+
+  function confirmReturn() {
+    const note = returnNote.trim();
+    const comments = note
+      ? [...task.comments, { id: newId("c"), userId: actor ?? "", text: note, date: today }]
+      : task.comments;
+    apply({ status: "returned", comments });
+    setReturnMode(false);
+    setReturnNote("");
+  }
+
+  function attachFile(file: File) {
+    if (!actor || !workEditable) return;
+    const size = file.size < 1024 * 1024
+      ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+      : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+    addTaskAttachment(
+      task.id,
+      {
+        name: file.name,
+        type: (file.name.split(".").pop() || "FILE").toUpperCase(),
+        size,
+        addedBy: actor,
+        date: today,
+      },
+      actor
+    );
+  }
+
+  function dropAttachment(attId: string) {
+    if (!actor || !workEditable) return;
+    removeTaskAttachment(task.id, attId, actor);
+  }
+
+  function addComment() {
+    const text = commentText.trim();
+    if (!text || !actor || !canUpdate) return;
+    saveTask(
+      { ...task, comments: [...task.comments, { id: newId("c"), userId: actor, text, date: today }], updatedBy: actor, updatedAt: today },
+      actor
+    );
+    setCommentText("");
+    // Notificar a la otra parte de la conversación
+    const other = actor === task.assignee ? (project?.manager ?? task.createdBy) : task.assignee;
+    if (other && other !== actor) {
+      notify({
+        userId: other,
+        title: "Nuevo comentario en una tarea",
+        body: `${task.title}: "${text.length > 70 ? text.slice(0, 70) + "…" : text}"`,
+        type: "TASK",
+        resourceType: "TASK",
+        resourceId: task.id,
+      });
+    }
+  }
+
+  const showActions = canSubmit || canReview;
+
+  // Historial real de eventos de la tarea (más reciente arriba)
+  const history = [...(task.history ?? [])].sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  // Observaciones de la última devolución (para destacárselas al asignado)
+  const lastReturn = (task.history ?? [])
+    .filter((e) => e.type === "returned")
+    .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto">
+      <button
+        onClick={onBack}
+        className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors"
+      >
+        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+        </svg>
+        Volver a tareas
+      </button>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-5">
+          {/* Encabezado */}
+          <div className="bg-white rounded-xl border border-slate-100 p-6">
+            <div className="flex items-start justify-between mb-2">
+              <h1 className="text-lg font-bold text-slate-800">{task.title}</h1>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Badge status={task.status} />
+                {overdue && <Badge status="overdue" />}
+              </div>
+            </div>
+            <p className="text-sm text-slate-500 mb-4">{STATUS_LABELS[task.status]}</p>
+            <p className="text-sm text-slate-600 leading-relaxed">{task.description}</p>
+          </div>
+
+          {/* Observaciones de la última devolución (destacadas para la corrección) */}
+          {task.status === "returned" && lastReturn && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-5">
+              <p className="text-xs font-semibold text-amber-800 uppercase tracking-wide mb-2">
+                ↩ Devuelta para corrección — observaciones
+              </p>
+              <p className="text-sm text-amber-900 leading-relaxed">
+                {lastReturn.text || "Revisa las observaciones del responsable en la conversación."}
+              </p>
+              <p className="text-[11px] text-amber-700 mt-2">
+                Corrige el trabajo y vuelve a entregar para revisión.
+              </p>
+            </div>
+          )}
+
+          {/* Entrega del trabajo: archivos adjuntos + botón de entrega */}
+          <div className="bg-white rounded-xl border border-slate-100 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold text-slate-700 text-sm">
+                {isAssignee ? "Adjuntar trabajo" : `Trabajo de ${access.userName(task.assignee)}`}
+              </h3>
+              {!workEditable && (task.attachments?.length ?? 0) > 0 && (
+                <span className="text-[11px] text-slate-400">
+                  Entregado{task.updatedAt ? ` (${task.updatedAt})` : ""}
+                </span>
+              )}
+            </div>
+
+            {workEditable && (
+              <label className="flex flex-col items-center justify-center gap-2 w-full py-8 border-2 border-dashed border-slate-200 rounded-xl text-center cursor-pointer hover:border-sky-300 hover:bg-sky-50/30 transition-colors mb-4">
+                <svg className="w-8 h-8 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15.172 4l-8.486 8.486a4 4 0 105.656 5.656l8.486-8.486a6 6 0 10-8.486-8.486L5.343 9.514" />
+                </svg>
+                <span className="text-sm font-medium text-slate-600">Adjuntar archivo</span>
+                <span className="text-[11px] text-slate-400">
+                  Sube tu documento de trabajo aquí (PDF, Word, Excel, imágenes…)
+                </span>
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) attachFile(file);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+
+            {(task.attachments?.length ?? 0) > 0 && (
+              <ul className="space-y-1.5 mb-4">
+                {task.attachments.map((a) => (
+                  <li key={a.id} className="flex items-center gap-2 text-sm text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
+                    <span className="text-[10px] font-bold text-sky-600 bg-sky-50 rounded px-1.5 py-0.5 shrink-0">{a.type}</span>
+                    <span className="truncate flex-1">{a.name}</span>
+                    <span className="text-[11px] text-slate-400 shrink-0">{a.size}</span>
+                    {workEditable && (
+                      <button
+                        onClick={() => dropAttachment(a.id)}
+                        className="text-slate-400 hover:text-red-500 transition-colors shrink-0"
+                        title="Quitar archivo"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {workEditable && (task.attachments?.length ?? 0) === 0 && (
+              <p className="text-xs text-slate-400 mb-4 text-center">
+                {isAssignee
+                  ? "Aún no has adjuntado ningún archivo. Sube tu documento y entrega cuando estés listo."
+                  : "El asignado aún no adjunta archivos."}
+              </p>
+            )}
+
+            {workEditable && canSubmit && (
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+                <p className="text-[11px] text-slate-400">
+                  Al entregar, el responsable será notificado para revisar y aprobar o devolver.
+                </p>
+                <button
+                  onClick={submitWork}
+                  disabled={(task.attachments?.length ?? 0) === 0}
+                  className="px-4 py-2 text-sm font-medium rounded-lg bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+                >
+                  Entregar trabajo
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Acciones del revisor (aprobar / devolver) — solo cuando está pendiente de confirmación */}
+          {showActions && canReview && (
+            <div className="bg-white rounded-xl border border-slate-100 p-5">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Revisión del trabajo</p>
+                <p className="text-[11px] text-slate-400">Como responsable</p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={approve}
+                  className="px-4 py-2 text-sm font-medium rounded-lg bg-green-600 text-white hover:bg-green-700 transition-colors"
+                >
+                  ✓ Aprobar
+                </button>
+                {!returnMode && (
+                  <button
+                    onClick={() => setReturnMode(true)}
+                    className="px-4 py-2 text-sm font-medium rounded-lg bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors"
+                  >
+                    ↩ Devolver con observaciones
+                  </button>
+                )}
+              </div>
+
+              {returnMode && (
+                <div className="mt-4 p-4 bg-amber-50/60 border border-amber-100 rounded-xl space-y-2">
+                  <label className="block text-xs font-medium text-amber-800">
+                    Observaciones para la corrección (opcional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={returnNote}
+                    onChange={(e) => setReturnNote(e.target.value)}
+                    placeholder="Indica qué debe corregir o completar el asignado..."
+                    className="w-full px-3 py-2 text-sm border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={confirmReturn}
+                      className="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors"
+                    >
+                      Confirmar devolución
+                    </button>
+                    <button
+                      onClick={() => { setReturnMode(false); setReturnNote(""); }}
+                      className="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-500 hover:bg-slate-100 transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {task.status === "approved" && (
+            <div className="bg-green-50 border border-green-100 rounded-xl px-5 py-4 text-sm text-green-700">
+              Tarea aprobada y cerrada{task.updatedAt ? ` el ${task.updatedAt}` : ""}.
+            </div>
+          )}
+
+          {/* Conversación (hilo de comentarios) */}
+          <div className="bg-white rounded-xl border border-slate-100 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold text-slate-700 text-sm">Conversación</h3>
+              <span className="text-xs text-slate-400">{task.comments.length} comentario{task.comments.length === 1 ? "" : "s"}</span>
+            </div>
+
+            {task.comments.length === 0 && (
+              <p className="text-xs text-slate-400 mb-4">Sin comentarios aún. Escribe el primero.</p>
+            )}
+
+            <div className="space-y-4 mb-4">
+              {task.comments.map((c) => (
+                <div key={c.id} className="flex items-start gap-3">
+                  <Avatar userId={c.userId} size="sm" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <p className="text-sm font-medium text-slate-700">{access.userName(c.userId) || c.userId}</p>
+                      <p className="text-[11px] text-slate-400">{access.roleOfUser(c.userId)?.name ?? ""}</p>
+                      <p className="text-[11px] text-slate-300 ml-auto shrink-0">{c.date}</p>
+                    </div>
+                    <p className="text-sm text-slate-600 leading-relaxed mt-0.5 break-words">{c.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {canUpdate ? (
+              <div className="flex items-start gap-3 pt-4 border-t border-slate-100">
+                <Avatar userId={actor ?? ""} size="sm" />
+                <div className="flex-1">
+                  <textarea
+                    rows={2}
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="Escribe un comentario..."
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 resize-none"
+                  />
+                  <div className="flex justify-end mt-2">
+                    <button
+                      onClick={addComment}
+                      disabled={!commentText.trim()}
+                      className="px-3 py-1.5 text-xs font-medium rounded-lg bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                      Comentar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 pt-3 border-t border-slate-100">
+                No tienes permiso para comentar en esta tarea.
+              </p>
+            )}
+          </div>
+
+          {/* Historial real de cambios de la tarea */}
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de cambios</h3>
+            {history.length === 0 && (
+              <p className="text-xs text-slate-400">Sin eventos registrados.</p>
+            )}
+            <div className="space-y-4">
+              {history.map((e) => (
+                <div key={e.id} className="flex items-start gap-3">
+                  <Avatar userId={e.userId} size="sm" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-slate-600">
+                      <span className="font-medium text-slate-700">{access.userName(e.userId)}</span>
+                      {" — "}
+                      {eventDescription(e)}
+                    </p>
+                    {e.text && e.type !== "returned" && (
+                      <p className="text-xs text-slate-500 mt-0.5 break-words">"{e.text}"</p>
+                    )}
+                    <p className="text-[11px] text-slate-400">{e.date}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 mb-4 text-sm">Detalles</h3>
+            <dl className="space-y-3 text-sm">
+              <div className="flex gap-2 items-center">
+                <dt className="text-slate-400 text-xs w-24 shrink-0">Proyecto</dt>
+                <dd className="text-slate-700 text-xs font-medium flex-1">
+                  {project ? (
+                    <button
+                      onClick={() => navigate(`/app/projects/${project.id}`)}
+                      className="text-sky-600 hover:underline"
+                    >
+                      {project.name}
+                    </button>
+                  ) : "—"}
+                </dd>
+              </div>
+              <div className="flex gap-2 items-center">
+                <dt className="text-slate-400 text-xs w-24 shrink-0">Asignado a</dt>
+                <dd className="text-slate-700 text-xs font-medium flex-1">
+                  <Avatar userId={task.assignee} showName size="xs" />
+                </dd>
+              </div>
+              <div className="flex gap-2 items-center">
+                <dt className="text-slate-400 text-xs w-24 shrink-0">Prioridad</dt>
+                <dd className="text-slate-700 text-xs font-medium flex-1">
+                  <Badge status={task.priority} size="sm" />
+                </dd>
+              </div>
+              <div className="flex gap-2 items-center">
+                <dt className="text-slate-400 text-xs w-24 shrink-0">Estado</dt>
+                <dd className="text-slate-700 text-xs font-medium flex-1">
+                  <div className="flex flex-wrap gap-1">
+                    <Badge status={task.status} size="sm" />
+                    {overdue && <Badge status="overdue" size="sm" />}
+                  </div>
+                </dd>
+              </div>
+              <div className="flex gap-2 items-center">
+                <dt className="text-slate-400 text-xs w-24 shrink-0">Fecha inicio</dt>
+                <dd className="text-slate-700 text-xs font-medium flex-1">{task.startDate}</dd>
+              </div>
+              <div className="flex gap-2 items-center">
+                <dt className="text-slate-400 text-xs w-24 shrink-0">Fecha límite</dt>
+                <dd className="text-slate-700 text-xs font-medium flex-1">{task.dueDate}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Tiempo restante</p>
+            <p className="text-lg font-bold" style={{ color: tp.color }}>{tp.label}</p>
+            <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "approved"} size="sm" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------
+// WIZARD DE NUEVA TAREA
+// ------------------------------------------------------------
 function TaskWizard({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0);
   const { validate, getFieldError, fieldCls } = useWizardValidation();
   const { state, saveTask } = useData();
   const access = useAccess();
 
-  // Manageable projects
   const manageableProjects = access.projects.filter((p) => access.canManageProject(p.id));
   const defaultProject = manageableProjects[0]?.id || access.projects[0]?.id || "";
 
@@ -462,6 +756,8 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
     if (!access.userId) return;
 
     const chosenAssignee = form.assignee || assignableUsers[0]?.id || access.userId;
+    const today = new Date().toISOString().slice(0, 10);
+    const firstComment = form.comment.trim();
 
     saveTask({
       id: newId("t"),
@@ -471,12 +767,23 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
       assignee: chosenAssignee,
       priority: form.priority,
       status: form.status,
-      progress: 0,
-      startDate: form.startDate || new Date().toISOString().slice(0, 10),
+      startDate: form.startDate || today,
       dueDate: form.dueDate,
-      comment: form.comment.trim(),
+      comments: firstComment
+        ? [{ id: newId("c"), userId: access.userId, text: firstComment, date: today }]
+        : [],
+      attachments: [],
+      history: [{
+        id: newId("h"),
+        taskId: "",
+        userId: access.userId,
+        type: "created",
+        to: chosenAssignee,
+        text: firstComment || undefined,
+        date: today,
+      }],
       createdBy: access.userId,
-    });
+    }, access.userId);
     onClose();
   }
 
@@ -489,7 +796,7 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
         { label: "Información básica" },
         { label: "Asignación" },
         { label: "Fechas y prioridad" },
-        { label: "Comentario" },
+        { label: "Instrucciones" },
       ]}
       currentStep={step}
       onStepChange={setStep}
@@ -616,18 +923,6 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
             </div>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado inicial</label>
-                <select
-                  value={form.status}
-                  onChange={(e) => set("status", e.target.value)}
-                  className={fieldCls("status")}
-                >
-                  <option value="assigned">Asignada</option>
-                  <option value="active_task">Activa</option>
-                  <option value="in_progress">En progreso</option>
-                </select>
-              </div>
-              <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha de inicio</label>
                 <input
                   type="date"
@@ -653,14 +948,19 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
       {step === 3 && (
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Comentario para el especialista</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Primer comentario (instrucciones)
+            </label>
             <textarea
               rows={6}
               value={form.comment}
               onChange={(e) => set("comment", e.target.value)}
-              placeholder="Instrucciones adicionales, contexto o comentarios para quien ejecutará la tarea..."
+              placeholder="Instrucciones adicionales o contexto para quien ejecutará la tarea. Se publicará como primer comentario de la conversación..."
               className={fieldCls("comment")}
             />
+            <p className="text-[11px] text-slate-400 mt-1.5">
+              Podrás continuar la conversación desde el detalle de la tarea; el asignado recibirá una notificación.
+            </p>
           </div>
           <div className="p-4 bg-sky-50 rounded-xl border border-sky-100">
             <p className="text-xs font-semibold text-sky-700 uppercase tracking-wide mb-2">Resumen de la tarea</p>
@@ -668,7 +968,7 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
               <p className="text-slate-700"><span className="text-slate-400">Título:</span> {form.title || "—"}</p>
               <p className="text-slate-700"><span className="text-slate-400">Proyecto:</span> {selectedProjectObj?.name || "—"}</p>
               <p className="text-slate-700"><span className="text-slate-400">Responsable:</span> {access.userName(form.assignee || assignableUsers[0]?.id || "") || "—"}</p>
-              <p className="text-slate-700"><span className="text-slate-400">Prioridad:</span> {form.priority}</p>
+              <p className="text-slate-700"><span className="text-slate-400">Estado inicial:</span> {STATUS_LABELS[form.status]}</p>
             </div>
           </div>
         </div>

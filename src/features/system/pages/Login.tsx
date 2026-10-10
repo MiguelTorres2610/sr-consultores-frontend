@@ -4,10 +4,12 @@ import Button from "@/features/system/components/ui/Button";
 import { useAuth } from "@/features/system/context/AuthContext";
 import { useData } from "@/features/system/context/DataContext";
 
+// Un usuario representativo por cada rol del sistema.
 const DEMO_EMAILS = [
-  "administrador@srconsultores.com",
-  "gerente@srconsultores.com",
+  "gerencia@srconsultores.com",
+  "gerencia.adm@srconsultores.com",
   "especialista@srconsultores.com",
+  "archivo@srconsultores.com",
 ];
 
 export default function Login() {

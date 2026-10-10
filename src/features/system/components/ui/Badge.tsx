@@ -9,15 +9,18 @@ const configs: Record<string, { label: string; classes: string }> = {
   in_progress: { label: "En progreso", classes: "bg-blue-50 text-blue-700 ring-1 ring-blue-200" },
   paused: { label: "En progreso", classes: "bg-blue-50 text-blue-700 ring-1 ring-blue-200" }, // legacy alias
   completed: { label: "Finalizado", classes: "bg-slate-100 text-slate-600 ring-1 ring-slate-200" },
-  // Task statuses
+  // Task statuses (flujo Classroom)
   assigned: { label: "Asignada", classes: "bg-sky-50 text-sky-700 ring-1 ring-sky-200" },
+  submitted: { label: "Pendiente de confirmación", classes: "bg-purple-50 text-purple-700 ring-1 ring-purple-200" },
+  returned: { label: "Devuelta", classes: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
+  overdue: { label: "Atrasada", classes: "bg-red-50 text-red-700 ring-1 ring-red-200" },
+  // Legacy (informes / datos antiguos)
   active_task: { label: "Activa", classes: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200" },
   pending: { label: "Pendiente", classes: "bg-slate-50 text-slate-600 ring-1 ring-slate-200" },
   review: { label: "En revisión", classes: "bg-purple-50 text-purple-700 ring-1 ring-purple-200" },
-  overdue: { label: "Atrasada", classes: "bg-red-50 text-red-700 ring-1 ring-red-200" },
   finished: { label: "Finalizada", classes: "bg-green-50 text-green-700 ring-1 ring-green-200" },
   // Report / doc statuses
-  approved: { label: "Aprobado", classes: "bg-green-50 text-green-700 ring-1 ring-green-200" },
+  approved: { label: "Aprobada", classes: "bg-green-50 text-green-700 ring-1 ring-green-200" },
   draft: { label: "Borrador", classes: "bg-slate-50 text-slate-500 ring-1 ring-slate-200" },
   // Log statuses
   generated: { label: "Generada", classes: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },

@@ -1,11 +1,11 @@
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import Badge from "@/features/system/components/ui/Badge";
-import ProgressBar from "@/features/system/components/ui/ProgressBar";
 import TimeBar, { calcTimeProgress } from "@/features/system/components/ui/TimeBar";
 import Avatar from "@/features/system/components/ui/Avatar";
 import { useAccess } from "@/features/system/security/useAccess";
 import { useData } from "@/features/system/context/DataContext";
+import { isOverdueTask } from "@/features/system/security/accessControl";
 
 function FadeUp({ i, className, children }: { i: number; className?: string; children: React.ReactNode }) {
   return (
@@ -19,7 +19,7 @@ function FadeUp({ i, className, children }: { i: number; className?: string; chi
   );
 }
 
-const ACTIVE_STATUSES = ["assigned", "active_task", "in_progress", "review"];
+const ACTIVE_STATUSES = ["assigned", "returned", "submitted"];
 
 export default function DashboardGerente() {
   const navigate = useNavigate();
@@ -28,7 +28,7 @@ export default function DashboardGerente() {
 
   const managed = access.projects.filter((p) => p.manager === access.userId);
   const activeTasks = access.tasks.filter((t) => ACTIVE_STATUSES.includes(t.status));
-  const overdueTasks = access.tasks.filter((t) => t.status === "overdue");
+  const overdueTasks = access.tasks.filter((t) => isOverdueTask(t));
   const upcomingMeetings = access.meetings.filter((m) => m.type === "meeting");
   const upcomingVisits = access.meetings.filter((m) => m.type === "visit");
   const reportsInReview = state.reports.filter(
@@ -45,7 +45,7 @@ export default function DashboardGerente() {
   ];
 
   const myTasks = [...access.tasks]
-    .filter((t) => t.status !== "finished")
+    .filter((t) => t.status !== "approved")
     .sort((a, b) => (a.dueDate > b.dueDate ? 1 : -1))
     .slice(0, 5);
 
@@ -148,10 +148,7 @@ export default function DashboardGerente() {
                     <Badge status={task.status} size="sm" />
                   </div>
                 </div>
-                <div className="mt-2.5 flex items-center gap-3">
-                  <ProgressBar value={task.progress} size="sm" />
-                  <span className="text-xs text-slate-400 shrink-0">{task.dueDate}</span>
-                </div>
+                <p className="mt-2.5 text-xs text-slate-400">Límite: {task.dueDate}</p>
               </div>
             ))}
             {myTasks.length === 0 && (

@@ -1,5 +1,6 @@
 // Repositorio genérico por colección.
-// Hoy persiste en localStorage; mañana cada método puede delegar a fetch()/API.
+// Hoy persiste en localStorage (demo sin backend); mañana cada método puede
+// delegar en fetch()/API sin tocar los componentes.
 import { getItem, setItem, STORAGE_KEYS, SEED_VERSION, removeItem } from "./localStorageService";
 import type { CollectionKey, DataState } from "@/features/system/data/types";
 import { seedData } from "@/features/system/data/seedData";
@@ -23,7 +24,7 @@ const KEY_MAP: Record<CollectionKey, string> = {
   accessGrants: STORAGE_KEYS.accessGrants,
 };
 
-/** Garantiza que existan datos sembrados (solo la primera vez o al cambiar de versión). */
+/** Garantiza que existan datos sembrados (primera vez o al cambiar de versión). */
 export function ensureSeed(): void {
   const version = getItem<string | null>(STORAGE_KEYS.seedVersion, null);
   if (version !== SEED_VERSION) {
@@ -31,7 +32,6 @@ export function ensureSeed(): void {
     (Object.keys(KEY_MAP) as CollectionKey[]).forEach((collection) => {
       setItem(KEY_MAP[collection], seed[collection]);
     });
-    removeItem(STORAGE_KEYS.currentUser);
     setItem(STORAGE_KEYS.seedVersion, SEED_VERSION);
   }
 }

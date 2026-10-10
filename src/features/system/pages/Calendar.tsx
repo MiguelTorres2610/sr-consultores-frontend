@@ -295,7 +295,7 @@ function CalendarMeetingWizard({
       date: form.date,
       time: form.time,
       location: form.location.trim(),
-      participants: selectedParticipants.length > 0 ? selectedParticipants : [access.userId || "u2"],
+      participants: selectedParticipants.length > 0 ? selectedParticipants : [access.userId || "u1"],
       type: "meeting",
       files: [],
     });

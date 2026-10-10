@@ -5,6 +5,7 @@
 export const PERMISSIONS = [
   // Proyectos
   { key: "PROJECT_VIEW", label: "Ver proyectos", category: "Proyectos" },
+  { key: "PROJECT_VIEW_ALL", label: "Ver todos los proyectos", category: "Proyectos" },
   { key: "PROJECT_CREATE", label: "Crear proyectos", category: "Proyectos" },
   { key: "PROJECT_EDIT", label: "Editar proyectos", category: "Proyectos" },
   { key: "PROJECT_DELETE", label: "Eliminar proyectos", category: "Proyectos" },

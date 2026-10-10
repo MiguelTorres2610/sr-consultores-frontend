@@ -1,9 +1,9 @@
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import Badge from "@/features/system/components/ui/Badge";
-import ProgressBar from "@/features/system/components/ui/ProgressBar";
 import TimeBar from "@/features/system/components/ui/TimeBar";
 import { useAccess } from "@/features/system/security/useAccess";
+import { isOverdueTask } from "@/features/system/security/accessControl";
 
 function FadeUp({ i, className, children }: { i: number; className?: string; children: React.ReactNode }) {
   return (
@@ -21,23 +21,23 @@ export default function DashboardEspecialista() {
   const navigate = useNavigate();
   const access = useAccess();
 
-  const activeTasks = access.tasks.filter((t) => ["assigned", "active_task"].includes(t.status));
-  const inProgress = access.tasks.filter((t) => t.status === "in_progress");
-  const overdue = access.tasks.filter((t) => t.status === "overdue");
+  const activeTasks = access.tasks.filter((t) => ["assigned", "returned"].includes(t.status));
+  const submitted = access.tasks.filter((t) => t.status === "submitted");
+  const overdue = access.tasks.filter((t) => isOverdueTask(t));
   const meetings = access.meetings.filter((m) => m.type === "meeting");
   const unread = access.notifications.filter((n) => !n.read);
 
   const kpis = [
     { label: "Mis proyectos", value: access.projects.length, icon: "📁", bg: "bg-sky-50" },
     { label: "Tareas activas", value: activeTasks.length, icon: "✅", bg: "bg-indigo-50" },
-    { label: "Tareas en progreso", value: inProgress.length, icon: "⚙️", bg: "bg-sky-50" },
+    { label: "Por confirmar", value: submitted.length, icon: "📤", bg: "bg-sky-50" },
     { label: "Tareas atrasadas", value: overdue.length, icon: "⚠️", bg: "bg-red-50" },
     { label: "Próximas reuniones", value: meetings.length, icon: "👥", bg: "bg-emerald-50" },
     { label: "Notificaciones nuevas", value: unread.length, icon: "🔔", bg: "bg-amber-50" },
   ];
 
   const myTasks = [...access.tasks]
-    .filter((t) => t.status !== "finished")
+    .filter((t) => t.status !== "approved")
     .sort((a, b) => (a.dueDate > b.dueDate ? 1 : -1));
 
   return (
@@ -80,10 +80,7 @@ export default function DashboardEspecialista() {
                     <Badge status={task.status} size="sm" />
                   </div>
                 </div>
-                <div className="mt-2.5 flex items-center gap-3">
-                  <ProgressBar value={task.progress} size="sm" />
-                  <span className="text-xs text-slate-400 shrink-0">Límite: {task.dueDate}</span>
-                </div>
+                <p className="mt-2.5 text-xs text-slate-400">Límite: {task.dueDate}</p>
               </div>
             ))}
             {myTasks.length === 0 && (

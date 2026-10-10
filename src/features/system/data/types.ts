@@ -2,7 +2,7 @@ import type { PermissionKey } from "@/features/system/security/permissions";
 
 export type { PermissionKey };
 
-export type RoleKey = "ADMIN" | "GERENTE" | "ESPECIALISTA";
+export type RoleKey = "GERENCIA" | "GERENCIA_ADM" | "ESPECIALISTA" | "ARCHIVO";
 
 export interface User {
   id: string;
@@ -41,13 +41,50 @@ export interface Project {
   color: string;
 }
 
+// Flujo tipo Classroom: Asignada → Pendiente de confirmación → Aprobada | Devuelta.
+// "Atrasada" no es estado: es un badge derivado de la fecha límite.
 export type TaskStatus =
   | "assigned"
-  | "active_task"
-  | "in_progress"
-  | "review"
-  | "finished"
-  | "overdue";
+  | "submitted"
+  | "returned"
+  | "approved";
+
+export interface TaskComment {
+  id: string;
+  userId: string;
+  text: string;
+  date: string;
+}
+
+// Archivo adjuntado por el especialista en su "Trabajo" (estilo Classroom).
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  type: string;
+  size: string;
+  addedBy: string;
+  date: string;
+}
+
+// Evento del historial de cambios de la tarea.
+export type TaskEventType =
+  | "created"
+  | "assigned"
+  | "status_changed"
+  | "returned"
+  | "attachment";
+
+export interface TaskEvent {
+  id: string;
+  taskId: string;
+  userId: string;
+  type: TaskEventType;
+  from?: string;
+  to?: string;
+  text?: string;
+  fileName?: string;
+  date: string;
+}
 
 export interface Task {
   id: string;
@@ -56,12 +93,17 @@ export interface Task {
   assignee: string;
   priority: "critical" | "high" | "medium" | "low";
   status: TaskStatus;
-  progress: number;
   dueDate: string;
   startDate: string;
   description: string;
-  comment: string;
+  comments: TaskComment[];
+  /** Archivos adjuntados en la entrega del trabajo. */
+  attachments: TaskAttachment[];
+  /** Historial real de cambios (secciones de la conversación Classroom). */
+  history: TaskEvent[];
   createdBy?: string;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface Meeting {

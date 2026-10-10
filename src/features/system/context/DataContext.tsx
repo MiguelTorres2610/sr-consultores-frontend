@@ -9,10 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import type {
-  AppNotification, AccessGrant, CollectionKey, DataState, Meeting, Minute, Project, Task, User,
+  AppNotification, AccessGrant, CollectionKey, DataState, Meeting, Minute, Project,
+  Task, TaskAttachment, TaskEvent, User,
 } from "@/features/system/data/types";
-import { loadAll, persistAll, newId } from "@/features/system/services/repository";
-import { removeItem, STORAGE_KEYS } from "@/features/system/services/localStorageService";
+import { loadAll, newId, persistAll } from "@/features/system/services/repository";
 
 interface DataContextValue {
   state: DataState;
@@ -22,7 +22,12 @@ interface DataContextValue {
   ) => void;
   // Acciones de dominio (simulan llamadas a la API futura)
   saveProject: (project: Project) => void;
-  saveTask: (task: Task) => void;
+  /** actorId: quién realiza la acción (para no notificarse a sí mismo). */
+  saveTask: (task: Task, actorId?: string) => void;
+  /** Adjunta un archivo a la entrega de la tarea. */
+  addTaskAttachment: (taskId: string, attachment: Omit<TaskAttachment, "id">, actorId: string) => void;
+  /** Elimina un adjunto de la entrega. */
+  removeTaskAttachment: (taskId: string, attachmentId: string, actorId: string) => void;
   saveMeeting: (meeting: Meeting) => void;
   saveMinute: (minute: Minute) => void;
   saveUser: (user: User) => void;
@@ -35,6 +40,7 @@ interface DataContextValue {
     resourceId: string;
     projectId?: string;
     grantedBy: string;
+    date?: string;
     reason?: string;
     message: string;
   }) => void;
@@ -47,6 +53,8 @@ const DataCtx = createContext<DataContextValue | null>(null);
 export function DataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DataState>(() => loadAll());
 
+  // Persistir en localStorage (demo sin backend). Con una API esto se
+  // sustituiría por llamadas a POST/PUT en cada acción de dominio.
   useEffect(() => {
     persistAll(state);
   }, [state]);
@@ -82,29 +90,144 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const saveTask = useCallback((task: Task) => {
+  const saveTask = useCallback((task: Task, actorId?: string) => {
     setState((prev) => {
       const existing = prev.tasks.find((t) => t.id === task.id);
-      const tasks = existing
-        ? prev.tasks.map((t) => (t.id === task.id ? task : t))
-        : [...prev.tasks, task];
+      const projectName = prev.projects.find((p) => p.id === task.project)?.name ?? "";
+      const actor = actorId ?? task.updatedBy ?? "";
+      const push = (userId: string | undefined | null, title: string, body: string) => {
+        if (!userId || userId === actorId) return null;
+        return {
+          id: newId("n"),
+          userId,
+          title,
+          body,
+          type: "TASK" as const,
+          resourceType: "TASK" as const,
+          resourceId: task.id,
+          date: new Date().toISOString(),
+          read: false,
+        };
+      };
+
+      const notifications = [...prev.notifications];
+      const history = [...(task.history ?? [])];
+      const now = new Date().toISOString();
+
+      // Nueva asignación (o cambio de responsable)
       const assigneeChanged = !existing || existing.assignee !== task.assignee;
-      const notifications = assigneeChanged && task.assignee
-        ? [{
-            id: newId("n"),
-            userId: task.assignee,
-            title: "Has sido asignado a una nueva tarea",
-            body: `${task.title} — ${prev.projects.find((p) => p.id === task.project)?.name ?? ""}`,
-            type: "TASK" as const,
-            resourceType: "TASK" as const,
-            resourceId: task.id,
-            date: new Date().toISOString(),
-            read: false,
-          }, ...prev.notifications]
-        : prev.notifications;
+      if (assigneeChanged && task.assignee) {
+        const n = push(
+          task.assignee,
+          "Has sido asignado a una nueva tarea",
+          `${task.title} — ${projectName}`
+        );
+        if (n) notifications.unshift(n);
+        if (existing) {
+          history.push({
+            id: newId("h"), taskId: task.id, userId: actor, type: "assigned",
+            to: task.assignee, date: now,
+          });
+        }
+      }
+
+      // Transiciones del flujo Classroom
+      if (existing && existing.status !== task.status) {
+        const project = prev.projects.find((p) => p.id === task.project);
+        history.push({
+          id: newId("h"), taskId: task.id, userId: actor, type: "status_changed",
+          from: existing.status, to: task.status, date: now,
+        });
+        if (task.status === "returned") {
+          // La última observación del revisor queda como evento de devolución
+          const lastNote = [...task.comments].reverse().find((c) => c.userId === actor);
+          history.push({
+            id: newId("h"), taskId: task.id, userId: actor, type: "returned",
+            text: lastNote?.text ?? "Devuelta para corrección", date: now,
+          });
+        }
+        if (task.status === "submitted") {
+          // Entregada → avisa al responsable del proyecto y al creador
+          [project?.manager, task.createdBy].forEach((rid) => {
+            const n = push(
+              rid,
+              "Tarea entregada para revisión",
+              `${task.title} — ${projectName}`
+            );
+            if (n) notifications.unshift(n);
+          });
+        } else if (task.status === "approved") {
+          const n = push(
+            task.assignee,
+            "Tu tarea fue aprobada",
+            `${task.title} — ${projectName}`
+          );
+          if (n) notifications.unshift(n);
+        } else if (task.status === "returned") {
+          const n = push(
+            task.assignee,
+            "Tu tarea fue devuelta para corrección",
+            `${task.title} — ${projectName}`
+          );
+          if (n) notifications.unshift(n);
+        }
+      }
+
+      const nextTask = { ...task, history };
+      const tasks = existing
+        ? prev.tasks.map((t) => (t.id === task.id ? nextTask : t))
+        : [...prev.tasks, nextTask];
+
       return { ...prev, tasks, notifications };
     });
   }, []);
+
+  const addTaskAttachment = useCallback(
+    (taskId: string, attachment: Omit<TaskAttachment, "id">, actorId: string) => {
+      setState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                attachments: [...(t.attachments ?? []), { ...attachment, id: newId("att") }],
+                updatedBy: actorId,
+                updatedAt: new Date().toISOString(),
+                history: [
+                  ...(t.history ?? []),
+                  {
+                    id: newId("h"), taskId, userId: actorId, type: "attachment" as const,
+                    text: "Adjuntó un archivo al trabajo",
+                    fileName: attachment.name,
+                    date: new Date().toISOString(),
+                  },
+                ],
+              }
+            : t
+        ),
+      }));
+    },
+    []
+  );
+
+  const removeTaskAttachment = useCallback(
+    (taskId: string, attachmentId: string, actorId: string) => {
+      setState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                attachments: (t.attachments ?? []).filter((a) => a.id !== attachmentId),
+                updatedBy: actorId,
+                updatedAt: new Date().toISOString(),
+              }
+            : t
+        ),
+      }));
+    },
+    []
+  );
 
   const saveMeeting = useCallback((meeting: Meeting) => {
     setState((prev) => {
@@ -205,19 +328,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetDemoData = useCallback(() => {
-    [
-      ...Object.values(STORAGE_KEYS),
-    ].forEach((key) => removeItem(key));
     setState(loadAll());
   }, []);
 
   const value = useMemo<DataContextValue>(
     () => ({
-      state, update, saveProject, saveTask, saveMeeting, saveMinute, saveUser,
+      state, update, saveProject, saveTask, addTaskAttachment,
+      removeTaskAttachment, saveMeeting, saveMinute, saveUser,
       notify, markNotificationRead, markAllNotificationsRead, grantAccess, revokeAccess,
       resetDemoData,
     }),
-    [state, update, saveProject, saveTask, saveMeeting, saveMinute, saveUser, notify,
+    [state, update, saveProject, saveTask, addTaskAttachment,
+      removeTaskAttachment, saveMeeting, saveMinute, saveUser, notify,
       markNotificationRead, markAllNotificationsRead, grantAccess, revokeAccess, resetDemoData]
   );
 

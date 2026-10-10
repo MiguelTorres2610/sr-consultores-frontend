@@ -1,10 +1,9 @@
 // Sesión del prototipo (NO es autenticación real: solo guarda el usuario
-// demostración activo en localStorage para que sobreviva a un refresco).
+// demostración activo en memoria; se pierde al recargar).
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode,
+  createContext, useCallback, useContext, useMemo, useState, type ReactNode,
 } from "react";
 import { useData } from "@/features/system/context/DataContext";
-import { getItem, setItem, removeItem, STORAGE_KEYS } from "@/features/system/services/localStorageService";
 import { findRole, findUser, hasPermissionIn } from "@/features/system/security/accessControl";
 import type { PermissionKey, Role, User } from "@/features/system/data/types";
 
@@ -22,15 +21,7 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { state, saveUser } = useData();
-  const [currentUserId, setUserId] = useState<string | null>(() =>
-    getItem<string | null>(STORAGE_KEYS.currentUser, null)
-  );
-
-  // Persistir la sesión demo (sustituir por JWT en la fase de backend).
-  useEffect(() => {
-    if (currentUserId) setItem(STORAGE_KEYS.currentUser, currentUserId);
-    else removeItem(STORAGE_KEYS.currentUser);
-  }, [currentUserId]);
+  const [currentUserId, setUserId] = useState<string | null>(null);
 
   const user = findUser(state, currentUserId);
   const role = findRole(state, user?.roleId);
@@ -63,17 +54,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-function useLocalStorageUser(): [string | null, (id: string | null) => void] {
-  const stored = getItem<string | null>(STORAGE_KEYS.currentUser, null);
-  const set = useCallback((id: string | null) => {
-    if (id) setItem(STORAGE_KEYS.currentUser, id);
-    else removeItem(STORAGE_KEYS.currentUser);
-    // La lectura se hace en cada render; forzar recarga simple del valor.
-    window.dispatchEvent(new Event("sr-user-changed"));
-  }, []);
-  return [stored, set];
 }
 
 export function useAuth() {

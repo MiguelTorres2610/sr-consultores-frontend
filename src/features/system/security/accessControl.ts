@@ -1,13 +1,19 @@
 // ============================================================
 // REGLAS CENTRALIZADAS DE ACCESO
-// Ningún componente debe hacer `if (role === "GERENTE")`.
+// Ningún componente debe hacer `if (role === "GERENCIA")`.
 // Toda decisión de visibilidad pasa por estas funciones (o por el hook useAccess).
 //
 // MODELO:
 //   USUARIO -> ROL -> PERMISOS
 //   USUARIO -> PROYECTOS ASIGNADOS (manager | members)
 //   USUARIO -> TAREAS / REUNIONES / VISITAS (participación)
-//   USUARIO -> ACCESOS ESPECÍFICOS (concedidos por un gerente)
+//   USUARIO -> ACCESOS ESPECÍFICOS (concedidos por Gerencia)
+//
+// ROLES:
+//   GERENCIA / GERENCIA_ADM: gestionan proyectos, asignan y revisan tareas.
+//   ESPECIALISTA: solo sus proyectos y sus tareas asignadas.
+//   ARCHIVO: ve todos los proyectos (lectura) y crea documentación;
+//            NO gestiona tareas.
 // ============================================================
 import type {
   DataState, PermissionKey, ResourceType, Role, User, Project, Task,
@@ -28,10 +34,6 @@ export function roleOf(state: DataState, userId: string | null | undefined): Rol
   return findRole(state, user?.roleId);
 }
 
-export function isAdmin(state: DataState, userId: string | null | undefined): boolean {
-  return roleOf(state, userId)?.key === "ADMIN";
-}
-
 /** ¿Tiene el rol el permiso solicitado? */
 export function hasPermissionIn(
   state: DataState,
@@ -41,27 +43,26 @@ export function hasPermissionIn(
   return roleOf(state, userId)?.perms?.[permission] === true;
 }
 
-/** Acceso al proyecto: administrador | responsable | participante. */
+/** Acceso al proyecto: permiso global | responsable | participante. */
 export function canAccessProjectIn(
   state: DataState,
   userId: string | null | undefined,
   projectId: string
 ): boolean {
   if (!userId) return false;
-  if (isAdmin(state, userId)) return true;
+  if (hasPermissionIn(state, userId, "PROJECT_VIEW_ALL")) return true;
   const project = state.projects.find((p) => p.id === projectId);
   if (!project) return false;
   return project.manager === userId || project.members.includes(userId);
 }
 
-/** Gestión del proyecto: solo administrador o responsable. */
+/** Gestión del proyecto: solo el responsable (Gerencia). */
 export function canManageProjectIn(
   state: DataState,
   userId: string | null | undefined,
   projectId: string
 ): boolean {
   if (!userId) return false;
-  if (isAdmin(state, userId)) return true;
   return state.projects.find((p) => p.id === projectId)?.manager === userId;
 }
 
@@ -83,8 +84,8 @@ export function activeGrant(
 
 /**
  * Acceso a un recurso concreto.
- * Regla general: administrador | responsable del proyecto | participación directa
- * | acceso específico concedido (access_grant).
+ * Regla general: participación | acceso específico concedido (access_grant)
+ * | responsabilidad del proyecto.
  */
 export function canAccessResourceIn(
   state: DataState,
@@ -93,7 +94,6 @@ export function canAccessResourceIn(
   resourceId: string
 ): boolean {
   if (!userId) return false;
-  if (isAdmin(state, userId)) return true;
   if (activeGrant(state, userId, resourceType, resourceId)) return true;
 
   let projectId: string | undefined;
@@ -102,8 +102,11 @@ export function canAccessResourceIn(
     case "MEETING": {
       const meeting = state.meetings.find((m) => m.id === resourceId);
       if (!meeting) return false;
-      if (!canManageProjectIn(state, userId, meeting.project)) {
-        if (!meeting.participants.includes(userId)) return false;
+      // Con PROJECT_VIEW_ALL (Gerencia/Archivo) se ve por proyecto, no por participación.
+      if (!hasPermissionIn(state, userId, "PROJECT_VIEW_ALL")) {
+        if (!canManageProjectIn(state, userId, meeting.project)) {
+          if (!meeting.participants.includes(userId)) return false;
+        }
       }
       projectId = meeting.project;
       break;
@@ -112,6 +115,10 @@ export function canAccessResourceIn(
       const minute = state.minutes.find((m) => m.id === resourceId);
       if (!minute) return false;
       if (canManageProjectIn(state, userId, minute.project)) {
+        projectId = minute.project;
+        break;
+      }
+      if (hasPermissionIn(state, userId, "PROJECT_VIEW_ALL")) {
         projectId = minute.project;
         break;
       }
@@ -130,7 +137,11 @@ export function canAccessResourceIn(
       if (!visit) return false;
       const participates =
         visit.responsible === userId || visit.participants.includes(userId);
-      if (!canManageProjectIn(state, userId, visit.project) && !participates) return false;
+      if (
+        !hasPermissionIn(state, userId, "PROJECT_VIEW_ALL") &&
+        !canManageProjectIn(state, userId, visit.project) &&
+        !participates
+      ) return false;
       projectId = visit.project;
       break;
     }
@@ -178,15 +189,35 @@ export function visitsForUser(state: DataState, userId: string | null | undefine
   return state.fieldVisits.filter((v) => canAccessResourceIn(state, userId, "VISIT", v.id));
 }
 
+/** Bitácoras visibles (proyectos accesibles). */
+export function logsForUser(state: DataState, userId: string | null | undefined) {
+  return state.logEntries.filter((l) => canAccessProjectIn(state, userId, l.project));
+}
+
+/** Documentos visibles (proyectos accesibles). */
+export function documentsForUser(state: DataState, userId: string | null | undefined) {
+  return state.documents.filter((d) => canAccessProjectIn(state, userId, d.project));
+}
+
+/** Correos registrados visibles (proyectos accesibles). */
+export function emailsForUser(state: DataState, userId: string | null | undefined) {
+  return state.emails.filter((e) => canAccessProjectIn(state, userId, e.project));
+}
+
+/** Informes visibles (proyectos accesibles). */
+export function reportsForUser(state: DataState, userId: string | null | undefined) {
+  return state.reports.filter((r) => canAccessProjectIn(state, userId, r.project));
+}
+
 /**
  * Tareas visibles:
- *  - administrador: todas
- *  - gerente: tareas de sus proyectos (como responsable) o asignadas a él
- *  - especialista: solo sus tareas
+ *  - Gerencia / Gerencia adm. (PROJECT_VIEW_ALL): todas.
+ *  - Especialista: solo sus tareas asignadas (o las de proyectos que gestione).
+ *  - Archivo: no ve tareas (no tiene TASK_VIEW; la ruta queda protegida).
  */
 export function tasksForUser(state: DataState, userId: string | null | undefined): Task[] {
   if (!userId) return [];
-  if (isAdmin(state, userId)) return state.tasks;
+  if (hasPermissionIn(state, userId, "PROJECT_VIEW_ALL")) return state.tasks;
   return state.tasks.filter(
     (t) => t.assignee === userId || canManageProjectIn(state, userId, t.project)
   );
@@ -199,11 +230,53 @@ export function canUpdateTaskIn(
   task: Task
 ): boolean {
   if (!userId) return false;
-  if (isAdmin(state, userId)) return true;
-  if (hasPermissionIn(state, userId, "TASK_UPDATE") && canManageProjectIn(state, userId, task.project)) {
-    return true;
+  if (hasPermissionIn(state, userId, "TASK_UPDATE")) {
+    // Gerencia: responsable del proyecto o visión global.
+    if (canManageProjectIn(state, userId, task.project)) return true;
+    if (hasPermissionIn(state, userId, "PROJECT_VIEW_ALL")) return true;
   }
   return task.assignee === userId && hasPermissionIn(state, userId, "TASK_UPDATE_OWN");
+}
+
+// ------------------------------------------------------------
+// FLUJO TIPO CLASSROOM
+//   assigned → submitted → approved | returned
+// ------------------------------------------------------------
+
+/** Solo el asignado puede "Entregar" la tarea (y solo si aún no está entregada). */
+export function canSubmitTaskIn(
+  state: DataState,
+  userId: string | null | undefined,
+  task: Task
+): boolean {
+  if (!userId) return false;
+  if (task.status !== "assigned" && task.status !== "returned") {
+    return false;
+  }
+  return task.assignee === userId && hasPermissionIn(state, userId, "TASK_UPDATE_OWN");
+}
+
+/** Solo Gerencia puede Aprobar / Devolver una tarea entregada. */
+export function canReviewTaskIn(
+  state: DataState,
+  userId: string | null | undefined,
+  task: Task
+): boolean {
+  if (!userId) return false;
+  if (task.status !== "submitted") return false;
+  if (!hasPermissionIn(state, userId, "TASK_UPDATE")) return false;
+  // Responsable del proyecto o visión global (Gerencia).
+  return (
+    canManageProjectIn(state, userId, task.project) ||
+    hasPermissionIn(state, userId, "PROJECT_VIEW_ALL")
+  );
+}
+
+/** Badge de atrasada: pasó la fecha límite y no está aprobada. */
+export function isOverdueTask(task: Task): boolean {
+  if (task.status === "approved") return false;
+  const today = new Date().toISOString().slice(0, 10);
+  return !!task.dueDate && task.dueDate < today;
 }
 
 export function notificationsForUser(state: DataState, userId: string | null | undefined) {
@@ -216,10 +289,10 @@ export function unreadCount(state: DataState, userId: string | null | undefined)
   return notificationsForUser(state, userId).filter((n) => !n.read).length;
 }
 
-/** Accesos concedidos (visibles para el gerente/admin, o los propios del usuario). */
+/** Accesos concedidos (visibles para quien gestiona accesos, o los propios). */
 export function accessGrantsForUser(state: DataState, userId: string | null | undefined) {
   if (!userId) return [];
-  if (isAdmin(state, userId) || hasPermissionIn(state, userId, "ACCESS_GRANT")) {
+  if (hasPermissionIn(state, userId, "ACCESS_GRANT")) {
     return state.accessGrants;
   }
   return state.accessGrants.filter((g) => g.userId === userId);

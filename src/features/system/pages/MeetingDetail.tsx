@@ -43,9 +43,10 @@ export default function MeetingDetail() {
 
   const project = state.projects.find((p) => p.id === meeting.project);
   const linkedMinutes = state.minutes.filter((m) => m.meetingId === meeting.id);
-  const canManage = access.canManageProject(meeting.project);
+  // Generar acta: requiere el permiso MINUTE_CREATE (Gerencia, Gerencia adm.
+  // o Archivo); no es necesario ser responsable del proyecto.
   const canCreateMinute =
-    access.hasPermission("MINUTE_CREATE") && canManage;
+    access.hasPermission("MINUTE_CREATE");
 
   function generateMinute() {
     if (!access.userId || !meeting) return;

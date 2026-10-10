@@ -219,7 +219,10 @@ function ProjectWizard({ onClose }: { onClose: () => void }) {
   const access = useAccess();
   const users = state.users;
 
-  const managerOptions = users.filter((u) => state.roles.find((r) => r.id === u.roleId)?.key === "GERENTE");
+  const managerOptions = users.filter((u) => {
+    const key = state.roles.find((r) => r.id === u.roleId)?.key;
+    return key === "GERENCIA" || key === "GERENCIA_ADM";
+  });
   const defaultManager = managerOptions.find((u) => u.id === access.userId)?.id || managerOptions[0]?.id || users[0]?.id || "";
 
   const [form, setForm] = useState({

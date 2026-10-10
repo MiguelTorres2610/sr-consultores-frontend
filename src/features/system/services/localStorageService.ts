@@ -1,6 +1,8 @@
-// Capa mínima de persistencia local (SOLO prototipo).
+// Capa mínima de persistencia local (SOLO prototipo, sin backend).
 // Toda la lectura/escritura de localStorage pasa por aquí para que en el
 // futuro se sustituya por llamadas a una API REST sin tocar los componentes.
+// SEED_VERSION: si cambia, los datos viejos se descartan y se siembra de nuevo
+// (evita que una demo anterior "se quede pegada" tras un cambio del sistema).
 
 const PREFIX = "sr_";
 
@@ -47,8 +49,7 @@ export const STORAGE_KEYS = {
   activity: "activity",
   notifications: "notifications",
   accessGrants: "access_grants",
-  currentUser: "current_user",
   seedVersion: "seed_version",
 } as const;
 
-export const SEED_VERSION = "2";
+export const SEED_VERSION = "tasks-files-1.0";

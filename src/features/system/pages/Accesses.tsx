@@ -26,6 +26,7 @@ export default function Accesses() {
   const { state, grantAccess, revokeAccess, notify } = useData();
   const access = useAccess();
   const [filter, setFilter] = useState<"all" | "active" | "revoked">("all");
+  const [search, setSearch] = useState("");
   const [form, setForm] = useState({
     resourceType: "MEETING" as ResourceType,
     resourceId: "",
@@ -61,9 +62,21 @@ export default function Accesses() {
     }
   })();
 
-  const grants = access.accessGrants.filter((g) =>
-    filter === "all" ? true : g.status === filter
-  );
+  const q = search.trim().toLowerCase();
+  const grants = access.accessGrants.filter((g) => {
+    const matchFilter = filter === "all" || g.status === filter;
+    if (!q) return matchFilter;
+    const haystack = [
+      access.userName(g.userId),
+      access.resourceName(g.resourceType, g.resourceId),
+      g.projectId ? access.projectName(g.projectId) : "",
+      access.userName(g.grantedBy),
+      g.reason ?? "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return matchFilter && haystack.includes(q);
+  });
   const activeCount = access.accessGrants.filter((g) => g.status === "active").length;
   const revokedCount = access.accessGrants.filter((g) => g.status === "revoked").length;
 
@@ -197,22 +210,35 @@ export default function Accesses() {
       </div>
 
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100">
           <h3 className="font-semibold text-slate-700 text-sm">Historial de accesos</h3>
-          <div className="flex gap-2">
-            {(["all", "active", "revoked"] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={`px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${
-                  filter === f
-                    ? "bg-sky-500 text-white"
-                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {f === "all" ? "Todos" : f === "active" ? "Activos" : "Revocados"}
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <svg className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+              </svg>
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar usuario, recurso..."
+                className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600 w-48"
+              />
+            </div>
+            <div className="flex gap-2">
+              {(["all", "active", "revoked"] as const).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setFilter(f)}
+                  className={`px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${
+                    filter === f
+                      ? "bg-sky-500 text-white"
+                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {f === "all" ? "Todos" : f === "active" ? "Activos" : "Revocados"}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         <table className="w-full">
@@ -267,7 +293,7 @@ export default function Accesses() {
         </table>
         {grants.length === 0 && (
           <div className="py-12 text-center text-sm text-slate-400">
-            No hay accesos registrados con este filtro.
+            No hay accesos registrados con este filtro o búsqueda.
           </div>
         )}
       </div>

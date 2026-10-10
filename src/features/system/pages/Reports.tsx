@@ -20,6 +20,7 @@ export default function Reports() {
 
   const [filterProject, setFilterProject] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
+  const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
@@ -36,7 +37,14 @@ export default function Reports() {
   const filtered = accessibleReports.filter((r) => {
     const mp = filterProject === "all" || r.project === filterProject;
     const ms = filterStatus === "all" || r.status === filterStatus;
-    return mp && ms;
+    const q = search.trim().toLowerCase();
+    const mh =
+      !q ||
+      [r.title, state.projects.find((p) => p.id === r.project)?.name ?? "", access.userName(r.responsible)]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    return mp && ms && mh;
   });
 
   const canCreate = access.hasPermission("REPORT_CREATE") && userProjects.some((p) => access.canManageProject(p.id));
@@ -153,7 +161,18 @@ export default function Reports() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-5">
       <div className="flex flex-wrap gap-3 items-center justify-between">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <svg className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+            </svg>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar informe..."
+              className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600 w-44"
+            />
+          </div>
           <select value={filterProject} onChange={(e) => setFilterProject(e.target.value)} className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600">
             <option value="all">Todos los proyectos ({userProjects.length})</option>
             {userProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -200,7 +219,7 @@ export default function Reports() {
         </table>
         {filtered.length === 0 && (
           <div className="py-12 text-center text-sm text-slate-400">
-            No hay informes registrados para los proyectos asignados.
+            No hay informes registrados con esta búsqueda o para los proyectos asignados.
           </div>
         )}
       </div>

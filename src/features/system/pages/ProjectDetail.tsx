@@ -229,13 +229,39 @@ function formatDate(dateStr: string) {
 
 // --- TAB RESUMEN ---
 function TabResumen({ project, projectTasks, projectMeetings, projectDocs }: any) {
+  const { state, saveProject, notify } = useData();
+  const access = useAccess();
+  const [showTeam, setShowTeam] = useState(false);
+  const [selected, setSelected] = useState<string[]>(project.members);
+
+  const canManage = access.canManageProject(project.id);
+  const memberUsers = state.users.filter((u: any) => project.members.includes(u.id));
+
+  function openTeam() {
+    setSelected(project.members);
+    setShowTeam(true);
+  }
+  function saveTeam() {
+    const next: string[] = Array.from(new Set([...selected, project.manager]));
+    const added = next.filter((id) => !project.members.includes(id));
+    const removed = project.members.filter((id: string) => !next.includes(id));
+    saveProject({ ...project, members: next });
+    added.forEach((id: string) =>
+      notify({ userId: id, title: "Has sido agregado a un proyecto", body: project.name, type: "SYSTEM" })
+    );
+    removed.forEach((id: string) =>
+      notify({ userId: id, title: "Ya no perteneces a este proyecto", body: project.name, type: "SYSTEM" })
+    );
+    setShowTeam(false);
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div className="lg:col-span-2 space-y-5">
         <div className="bg-white rounded-xl border border-slate-100 p-5">
           <h3 className="font-semibold text-slate-700 mb-3 text-sm">Tareas pendientes</h3>
           <div className="space-y-2">
-            {projectTasks.filter((t: any) => t.status !== "finished" && t.status !== "completed").slice(0, 4).map((t: any) => (
+            {projectTasks.filter((t: any) => t.status !== "approved").slice(0, 4).map((t: any) => (
               <div key={t.id} className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
                 <span className="text-sm text-slate-700">{t.title}</span>
                 <div className="flex items-center gap-2">
@@ -262,6 +288,30 @@ function TabResumen({ project, projectTasks, projectMeetings, projectDocs }: any
       </div>
       <div className="space-y-5">
         <div className="bg-white rounded-xl border border-slate-100 p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold text-slate-700 text-sm">Equipo del proyecto</h3>
+            {canManage && (
+              <button onClick={openTeam} className="text-xs text-sky-500 hover:underline font-medium">
+                Gestionar
+              </button>
+            )}
+          </div>
+          <div className="space-y-2.5">
+            {memberUsers.map((u: any) => (
+              <div key={u.id} className="flex items-center gap-2.5">
+                <Avatar userId={u.id} size="xs" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-slate-700 truncate">{u.name}</p>
+                  <p className="text-[10px] text-slate-400 truncate">
+                    {u.id === project.manager ? "Responsable" : u.role}
+                  </p>
+                </div>
+              </div>
+            ))}
+            {memberUsers.length === 0 && <p className="text-xs text-slate-400">Sin miembros asignados.</p>}
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-100 p-5">
           <h3 className="font-semibold text-slate-700 mb-3 text-sm">Próximas reuniones</h3>
           <div className="space-y-3">
             {projectMeetings.slice(0, 3).map((m: any) => (
@@ -284,6 +334,53 @@ function TabResumen({ project, projectTasks, projectMeetings, projectDocs }: any
           </div>
         </div>
       </div>
+
+      {/* Gestionar equipo */}
+      <Modal isOpen={showTeam} onClose={() => setShowTeam(false)} title="Gestionar equipo">
+        <p className="text-xs text-slate-500 mb-3">
+          Marca los usuarios que tendrán acceso a <b>{project.name}</b>. El responsable siempre permanece en el equipo.
+        </p>
+        <div className="space-y-2 max-h-[320px] overflow-y-auto">
+          {state.users.filter((u: any) => u.status === "active").map((u: any) => {
+            const isManager = u.id === project.manager;
+            const checked = isManager || selected.includes(u.id);
+            return (
+              <label
+                key={u.id}
+                className={`flex items-center gap-3 p-3 rounded-lg border transition-all ${
+                  checked ? "border-sky-200 bg-sky-50" : "border-slate-100 hover:bg-slate-50"
+                } ${isManager ? "opacity-70 cursor-not-allowed" : "cursor-pointer"}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={isManager}
+                  onChange={() =>
+                    setSelected((prev) =>
+                      prev.includes(u.id) ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                    )
+                  }
+                  className="w-4 h-4 rounded border-slate-300 accent-sky-500"
+                />
+                <div
+                  className="w-7 h-7 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0"
+                  style={{ background: u.color }}
+                >
+                  {u.avatar}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-slate-700 truncate">{u.name}</p>
+                  <p className="text-xs text-slate-400 truncate">{isManager ? "Responsable" : u.role}</p>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+        <div className="flex justify-end gap-3 pt-4">
+          <Button variant="secondary" onClick={() => setShowTeam(false)}>Cancelar</Button>
+          <Button onClick={saveTeam}>Guardar equipo</Button>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -295,9 +392,9 @@ function TabTareas({ tasks, projectId }: { tasks: any[]; projectId: string }) {
   const [view, setView] = useState<"list" | "kanban">("list");
   const [showModal, setShowModal] = useState(false);
   const canCreate = access.hasPermission("TASK_CREATE") && access.canManageProject(projectId);
-  const columns = ["assigned", "active_task", "in_progress", "review", "finished", "overdue"];
-  const colLabels: Record<string, string> = { assigned: "Asignada", active_task: "Activa", in_progress: "En progreso", review: "En revisión", finished: "Finalizada", overdue: "Atrasada" };
-  const colColors: Record<string, string> = { assigned: "#94A3B8", active_task: "#6366F1", in_progress: "#0EA5E9", review: "#8B5CF6", finished: "#16A34A", overdue: "#DC2626" };
+  const columns = ["assigned", "submitted", "returned", "approved"];
+  const colLabels: Record<string, string> = { assigned: "Asignada", submitted: "Pendiente de confirmación", returned: "Devuelta", approved: "Aprobada" };
+  const colColors: Record<string, string> = { assigned: "#0EA5E9", submitted: "#8B5CF6", returned: "#F59E0B", approved: "#16A34A" };
 
   const activeColumns = columns.filter((c) => tasks.some((t: any) => t.status === c));
 
@@ -322,11 +419,11 @@ function TabTareas({ tasks, projectId }: { tasks: any[]; projectId: string }) {
         <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
           <table className="w-full">
             <thead className="border-b border-slate-100 bg-slate-50">
-              <tr>{["Tarea", "Responsable", "Prioridad", "Estado", "Tiempo restante", "Progreso"].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr>
+              <tr>{["Tarea", "Responsable", "Prioridad", "Estado", "Tiempo restante"].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
               {tasks.map((t: any) => {
-                const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finished");
+                const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "approved");
                 return (
                   <tr key={t.id} onClick={() => navigate("/app/tasks/" + t.id)} className="hover:bg-slate-50/50 cursor-pointer transition-colors">
                     <td className={tdCls}><span className="font-medium text-slate-800">{t.title}</span></td>
@@ -334,7 +431,6 @@ function TabTareas({ tasks, projectId }: { tasks: any[]; projectId: string }) {
                     <td className={tdCls}><Badge status={t.priority} size="sm" /></td>
                     <td className={tdCls}><Badge status={t.status} size="sm" /></td>
                     <td className={tdCls}><span className="text-xs font-medium" style={{ color: tp.color }}>{tp.label}</span></td>
-                    <td className={`${tdCls} w-28`}><ProgressBar value={t.progress} size="sm" showLabel /></td>
                   </tr>
                 );
               })}
@@ -354,7 +450,7 @@ function TabTareas({ tasks, projectId }: { tasks: any[]; projectId: string }) {
                 </div>
                 <div className="space-y-2">
                   {colTasks.map((t: any) => {
-                    const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finished");
+                    const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "approved");
                     return (
                       <motion.div key={t.id} layout onClick={() => navigate("/app/tasks/" + t.id)} className="bg-white rounded-lg border border-slate-100 p-3 shadow-sm cursor-pointer hover:shadow-md transition-shadow">
                         <p className="text-xs font-medium text-slate-700 mb-2">{t.title}</p>
@@ -362,8 +458,7 @@ function TabTareas({ tasks, projectId }: { tasks: any[]; projectId: string }) {
                           <Badge status={t.priority} size="sm" />
                           <Avatar userId={t.assignee} size="xs" />
                         </div>
-                        <p className="text-[10px] font-medium mb-1" style={{ color: tp.color }}>{tp.label}</p>
-                        <ProgressBar value={t.progress} size="sm" />
+                        <p className="text-[10px] font-medium" style={{ color: tp.color }}>{tp.label}</p>
                       </motion.div>
                     );
                   })}
@@ -591,7 +686,7 @@ function TabBitacoras({ logs, projectId }: { logs: any[]; projectId: string }) {
   const [showModal, setShowModal] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const access = useAccess();
-  const canCreate = access.hasPermission("LOG_CREATE") && access.canManageProject(projectId);
+  const canCreate = access.hasPermission("LOG_CREATE") && access.canAccessProject(projectId);
   const log = logs.find((l: any) => l.id === selected);
 
   if (selected && log) {
@@ -953,7 +1048,7 @@ function TabActas({ minutes, projectId }: { minutes: any[]; projectId: string })
   const [selected, setSelected] = useState<string | null>(null);
   const { saveMinute } = useData();
   const access = useAccess();
-  const canCreate = access.hasPermission("MINUTE_CREATE") && access.canManageProject(projectId);
+  const canCreate = access.hasPermission("MINUTE_CREATE") && access.canAccessProject(projectId);
   const [form, setForm] = useState({ date: "", description: "", meetingId: "" });
 
   const projectMeetings = access.meetings.filter((m) => m.project === projectId);
@@ -1282,6 +1377,8 @@ function NewTaskWizard({ projectId, onClose }: { projectId: string; onClose: () 
       assignee: { required: true, label: "Responsable" },
     })) return;
     if (!access.userId) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const firstComment = form.comment.trim();
     saveTask({
       id: newId("t"),
       project: projectId,
@@ -1290,12 +1387,23 @@ function NewTaskWizard({ projectId, onClose }: { projectId: string; onClose: () 
       assignee: form.assignee,
       priority: form.priority as Task["priority"],
       status: "assigned",
-      progress: 0,
-      startDate: form.startDate || new Date().toISOString().slice(0, 10),
+      startDate: form.startDate || today,
       dueDate: form.dueDate,
-      comment: form.comment.trim(),
+      comments: firstComment
+        ? [{ id: newId("c"), userId: access.userId, text: firstComment, date: today }]
+        : [],
+      attachments: [],
+      history: [{
+        id: newId("h"),
+        taskId: "",
+        userId: access.userId,
+        type: "created" as const,
+        to: form.assignee,
+        text: firstComment || undefined,
+        date: today,
+      }],
       createdBy: access.userId,
-    });
+    }, access.userId);
     onClose();
   }
 
@@ -1307,7 +1415,7 @@ function NewTaskWizard({ projectId, onClose }: { projectId: string; onClose: () 
       steps={[
         { label: "Información básica" },
         { label: "Responsable y prioridad" },
-        { label: "Fechas y comentario" },
+        { label: "Fechas e instrucciones" },
       ]}
       currentStep={step}
       onStepChange={setStep}
@@ -1416,12 +1524,12 @@ function NewTaskWizard({ projectId, onClose }: { projectId: string; onClose: () 
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Comentario para el especialista</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Primer comentario (instrucciones)</label>
             <textarea
               rows={4}
               value={form.comment}
               onChange={(e) => set("comment", e.target.value)}
-              placeholder="Instrucciones o comentarios adicionales..."
+              placeholder="Instrucciones o comentarios adicionales. Se publicará como primer comentario de la conversación..."
               className={fieldCls("comment")}
             />
           </div>

@@ -6,9 +6,11 @@ import { useData } from "@/features/system/context/DataContext";
 import { useAuth } from "@/features/system/context/AuthContext";
 import {
   accessGrantsForUser, canAccessProjectIn, canAccessResourceIn, canManageProjectIn,
-  canUpdateTaskIn, findRole, findUser, hasPermissionIn, meetingsForUser, minutesForUser,
-  notificationsForUser, projectsForUser, roleOf, tasksForUser, unreadCount, userName,
-  projectName, resourceName, visitsForUser,
+  canReviewTaskIn, canSubmitTaskIn, canUpdateTaskIn, documentsForUser, emailsForUser,
+  findRole, findUser, hasPermissionIn, logsForUser,
+  meetingsForUser, minutesForUser, notificationsForUser, projectName, projectsForUser,
+  reportsForUser, resourceName, roleOf, tasksForUser,
+  unreadCount, userName, visitsForUser,
 } from "@/features/system/security/accessControl";
 import type {
   PermissionKey, ResourceType, RoleKey, Task,
@@ -30,12 +32,18 @@ export function useAccess() {
       canAccessResource: (type: ResourceType, resourceId: string) =>
         canAccessResourceIn(state, userId, type, resourceId),
       canUpdateTask: (task: Task) => canUpdateTaskIn(state, userId, task),
+      canSubmitTask: (task: Task) => canSubmitTaskIn(state, userId, task),
+      canReviewTask: (task: Task) => canReviewTaskIn(state, userId, task),
       // Colecciones ya filtradas para el usuario actual
       projects: projectsForUser(state, userId),
       tasks: tasksForUser(state, userId),
       meetings: meetingsForUser(state, userId),
       minutes: minutesForUser(state, userId),
       visits: visitsForUser(state, userId),
+      logs: logsForUser(state, userId),
+      documents: documentsForUser(state, userId),
+      emails: emailsForUser(state, userId),
+      reports: reportsForUser(state, userId),
       notifications: notificationsForUser(state, userId),
       accessGrants: accessGrantsForUser(state, userId),
       unread: unreadCount(state, userId),

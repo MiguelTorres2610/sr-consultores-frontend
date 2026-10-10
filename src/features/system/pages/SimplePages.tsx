@@ -11,6 +11,7 @@ import { useWizardValidation } from "@/features/system/components/ui/useWizardVa
 import { useAuth } from "@/features/system/context/AuthContext"
 import { useData } from "@/features/system/context/DataContext"
 import { useAccess } from "@/features/system/security/useAccess"
+import { isOverdueTask } from "@/features/system/security/accessControl"
 import AccessPanel from "@/features/system/components/access/AccessPanel"
 import RestrictedNotice from "@/features/system/components/access/RestrictedNotice"
 import { newId } from "@/features/system/services/repository"
@@ -23,6 +24,22 @@ const tdCls = "px-4 py-3 text-sm text-slate-700"
 const inputCls =
   "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400"
 
+function SearchInput({ value, onChange, placeholder = "Buscar..." }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <div className="relative">
+      <svg className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+      </svg>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600 w-44"
+      />
+    </div>
+  )
+}
+
 // ===================== LOGS =====================
 export function Logs() {
   const [showModal, setShowModal] = useState(false)
@@ -32,12 +49,20 @@ export function Logs() {
 
   const [filterProject, setFilterProject] = useState("all")
   const [filterStatus, setFilterStatus] = useState("all")
-  const log = state.logEntries.find((l) => l.id === selected)
+  const [search, setSearch] = useState("")
+  const log = access.logs.find((l) => l.id === selected)
 
-  const filtered = state.logEntries.filter((l) => {
+  const q = search.trim().toLowerCase()
+  const filtered = access.logs.filter((l) => {
     const mp = filterProject === "all" || l.project === filterProject
     const ms = filterStatus === "all" || l.status === filterStatus
-    return mp && ms
+    const mh =
+      !q ||
+      [l.content, state.projects.find((p) => p.id === l.project)?.name ?? "", state.users.find((u) => u.id === l.user)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    return mp && ms && mh
   })
 
   if (selected && log) {
@@ -50,7 +75,8 @@ export function Logs() {
       action={access.hasPermission("LOG_CREATE") ? "Crear bitácora" : ""}
       onAction={access.hasPermission("LOG_CREATE") ? () => setShowModal(true) : undefined}
       extra={
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          <SearchInput value={search} onChange={setSearch} placeholder="Buscar bitácora..." />
           <select
             value={filterProject}
             onChange={(e) => setFilterProject(e.target.value)}
@@ -127,7 +153,7 @@ export function Logs() {
         })}
         {filtered.length === 0 && (
           <div className="py-12 text-center text-sm text-slate-400">
-            No hay bitácoras registradas.
+            No hay bitácoras con esta búsqueda o filtros.
           </div>
         )}
       </div>
@@ -645,6 +671,7 @@ export function Minutes() {
 
   const [showModal, setShowModal] = useState(false)
   const [selectedMinute, setSelectedMinute] = useState<Minute | null>(null)
+  const [search, setSearch] = useState("")
 
   // Handle ?open=<minuteId> from URL (e.g., notification click)
   useEffect(() => {
@@ -659,7 +686,19 @@ export function Minutes() {
   }, [searchParams, state.minutes, setSearchParams])
 
   const userMinutes = access.minutes
-  const canCreateMinute = access.hasPermission("MINUTE_CREATE") && access.projects.some((p) => access.canManageProject(p.id))
+  // Crear actas: basta con el permiso (Gerencia, Gerencia adm. y Archivo);
+  // no requiere ser responsable del proyecto.
+  const canCreateMinute = access.hasPermission("MINUTE_CREATE")
+
+  const q = search.trim().toLowerCase()
+  const filteredMinutes = userMinutes.filter(
+    (m) =>
+      !q ||
+      [m.description, m.date, state.projects.find((p) => p.id === m.project)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  )
 
   if (selectedMinute) {
     const project = state.projects.find((p) => p.id === selectedMinute.project)
@@ -703,6 +742,7 @@ export function Minutes() {
       title="Actas"
       action={canCreateMinute ? "Crear acta" : ""}
       onAction={canCreateMinute ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar acta..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -718,7 +758,7 @@ export function Minutes() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {userMinutes.map((m) => {
+            {filteredMinutes.map((m) => {
               const project = state.projects.find((p) => p.id === m.project)
               return (
                 <tr
@@ -750,9 +790,9 @@ export function Minutes() {
             })}
           </tbody>
         </table>
-        {userMinutes.length === 0 && (
+        {filteredMinutes.length === 0 && (
           <div className="py-12 text-center text-sm text-slate-400">
-            No hay actas disponibles para tus proyectos.
+            No hay actas con esta búsqueda para tus proyectos.
           </div>
         )}
       </div>
@@ -778,8 +818,9 @@ function MinuteCreateWizard({ onClose, onCreated }: { onClose: () => void; onCre
   const { state, saveMinute } = useData()
   const access = useAccess()
 
-  const manageableProjects = access.projects.filter((p) => access.canManageProject(p.id))
-  const defaultProject = manageableProjects[0]?.id || access.projects[0]?.id || ""
+  // Cualquier proyecto visible sirve para crear el acta (Gerencia, Gerencia
+  // adm. y Archivo ven todos; el especialista solo los suyos).
+  const defaultProject = access.projects[0]?.id || ""
 
   const [form, setForm] = useState({
     project: defaultProject,
@@ -844,7 +885,7 @@ function MinuteCreateWizard({ onClose, onCreated }: { onClose: () => void; onCre
               onChange={(e) => set("project", e.target.value)}
               className={fieldCls("project")}
             >
-              {manageableProjects.map((p) => (
+              {access.projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
@@ -916,11 +957,24 @@ export function Emails() {
   const access = useAccess()
 
   const [showModal, setShowModal] = useState(false)
+  const [search, setSearch] = useState("")
+
+  const q = search.trim().toLowerCase()
+  const filtered = access.emails.filter(
+    (e) =>
+      !q ||
+      [e.sender, e.recipient, e.subject, state.projects.find((p) => p.id === e.project)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  )
+
   return (
     <PageShell
       title="Correos y documentación recibida"
       action={access.hasPermission("EMAIL_REGISTER") ? "Registrar correo" : ""}
       onAction={access.hasPermission("EMAIL_REGISTER") ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar correo..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -936,7 +990,7 @@ export function Emails() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {state.emails.map((e) => {
+            {filtered.map((e) => {
               const project = state.projects.find((p) => p.id === e.project)
               return (
                 <tr
@@ -957,6 +1011,13 @@ export function Emails() {
                 </tr>
               )
             })}
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={5} className="py-10 text-center text-sm text-slate-400">
+                  No hay correos con esta búsqueda.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -1043,11 +1104,19 @@ export function Files() {
   const [showModal, setShowModal] = useState(false)
   const [filterProject, setFilterProject] = useState("all")
   const [filterType, setFilterType] = useState("Todos")
+  const [search, setSearch] = useState("")
 
-  const filtered = state.documents.filter((d) => {
+  const q = search.trim().toLowerCase()
+  const filtered = access.documents.filter((d) => {
     const mp = filterProject === "all" || d.project === filterProject
     const mt = filterType === "Todos" || d.type === filterType
-    return mp && mt
+    const mh =
+      !q ||
+      [d.name, d.type, state.projects.find((p) => p.id === d.project)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    return mp && mt && mh
   })
 
   return (
@@ -1057,6 +1126,7 @@ export function Files() {
       onAction={access.hasPermission("DOC_MANAGE") ? () => setShowModal(true) : undefined}
       extra={
         <div className="flex items-center gap-2">
+          <SearchInput value={search} onChange={setSearch} placeholder="Buscar archivo..." />
           <select
             value={filterProject}
             onChange={(e) => setFilterProject(e.target.value)}
@@ -1257,8 +1327,17 @@ export function Meetings() {
   const access = useAccess()
 
   const [showModal, setShowModal] = useState(false)
+  const [search, setSearch] = useState("")
 
-  const userMeetings = access.meetings.filter((m) => m.type === "meeting")
+  const q = search.trim().toLowerCase()
+  const userMeetings = access.meetings.filter((m) => m.type === "meeting").filter((m) => {
+    if (!q) return true
+    const project = state.projects.find((p) => p.id === m.project)
+    return [m.topic, m.location, m.date, project?.name ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(q)
+  })
   const canCreateMeeting = access.hasPermission("MEETING_CREATE") && access.projects.some((p) => access.canManageProject(p.id))
 
   return (
@@ -1266,6 +1345,7 @@ export function Meetings() {
       title="Reuniones"
       action={canCreateMeeting ? "Registrar reunión" : ""}
       onAction={canCreateMeeting ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar reunión..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -1321,7 +1401,7 @@ export function Meetings() {
         </table>
         {userMeetings.length === 0 && (
           <div className="py-12 text-center text-sm text-slate-400">
-            No hay reuniones programadas para tus proyectos.
+            No hay reuniones con esta búsqueda para tus proyectos.
           </div>
         )}
       </div>
@@ -1382,7 +1462,7 @@ function MeetingCreateWizard({ onClose }: { onClose: () => void }) {
       date: form.date,
       time: form.time,
       location: form.location.trim(),
-      participants: form.participants.length > 0 ? form.participants : [access.userId || "u2"],
+      participants: form.participants.length > 0 ? form.participants : [access.userId || "u1"],
       type: "meeting",
       files: [],
     })
@@ -1521,7 +1601,18 @@ export function FieldVisits() {
 
   const [selected, setSelected] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
+  const [search, setSearch] = useState("")
   const visit = access.visits.find((v) => v.id === selected)
+
+  const q = search.trim().toLowerCase()
+  const filteredVisits = access.visits.filter((v) => {
+    if (!q) return true
+    const project = state.projects.find((p) => p.id === v.project)
+    return [v.location, v.objective, v.date, project?.name ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(q)
+  })
 
   if (selected && visit) {
     const project = state.projects.find((p) => p.id === visit.project)
@@ -1613,6 +1704,7 @@ export function FieldVisits() {
       title="Visitas de campo"
       action={access.hasPermission("VISIT_CREATE") ? "Registrar visita" : ""}
       onAction={access.hasPermission("VISIT_CREATE") ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar visita..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -1634,7 +1726,7 @@ export function FieldVisits() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {access.visits.map((v) => {
+            {filteredVisits.map((v) => {
               const project = state.projects.find((p) => p.id === v.project)
               return (
                 <tr
@@ -1668,6 +1760,13 @@ export function FieldVisits() {
                 </tr>
               )
             })}
+            {filteredVisits.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-slate-400">
+                  No hay visitas con esta búsqueda.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -1733,8 +1832,19 @@ export function Users() {
   const [showModal, setShowModal] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [form, setForm] = useState({ name: "", email: "", roleId: "role3", status: "active" as User["status"] })
+  const [search, setSearch] = useState("")
 
   const canManage = access.hasPermission("USER_MANAGE")
+
+  const q = search.trim().toLowerCase()
+  const filteredUsers = state.users.filter(
+    (u) =>
+      !q ||
+      [u.name, u.email, u.role, state.roles.find((r) => r.id === u.roleId)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  )
 
   function handleCreate() {
     if (!form.name || !form.email) return
@@ -1784,6 +1894,7 @@ export function Users() {
       title="Usuarios"
       action={canManage ? "Nuevo usuario" : ""}
       onAction={canManage ? () => { setEditingUser(null); setForm({ name: "", email: "", roleId: "role3", status: "active" }); setShowModal(true) } : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar usuario..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -1795,7 +1906,7 @@ export function Users() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {state.users.map((u) => {
+            {filteredUsers.map((u) => {
               const userRole = state.roles.find((r) => r.id === u.roleId)
               const userProjects = getUserProjects(u.id)
               return (
@@ -1835,6 +1946,13 @@ export function Users() {
                 </tr>
               )
             })}
+            {filteredUsers.length === 0 && (
+              <tr>
+                <td colSpan={6} className="py-10 text-center text-sm text-slate-400">
+                  No hay usuarios con esta búsqueda.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -1894,28 +2012,6 @@ export function Roles() {
   const role = state.roles.find((r) => r.id === selected)
   const canManage = access.hasPermission("ROLE_MANAGE")
 
-  function initEmptyPerms(): Record<string, boolean> {
-    const p: Record<string, boolean> = {}
-    PERMISSIONS.forEach((perm) => { p[perm.key] = false })
-    return p
-  }
-
-  function handleCreate() {
-    if (!form.name) return
-    const activePerms = Object.values(form.perms).filter(Boolean).length
-    const newRole: Role = {
-      id: newId("role"),
-      key: form.name.toUpperCase().replace(/\s+/g, "_") as Role["key"],
-      name: form.name,
-      description: form.description,
-      permissions: activePerms,
-      perms: { ...form.perms },
-    }
-    update("roles", (prev) => [...prev, newRole])
-    setForm({ name: "", description: "", perms: {} })
-    setShowModal(false)
-  }
-
   function handleEdit() {
     if (!editingRole || !form.name) return
     const activePerms = Object.values(form.perms).filter(Boolean).length
@@ -1931,28 +2027,10 @@ export function Roles() {
     setShowModal(false)
   }
 
-  function handleDelete(id: string) {
-    update("roles", (prev) => prev.filter((r) => r.id !== id))
-    if (selected === id) setSelected(null)
-  }
-
-  function openCreate() {
-    setEditingRole(null)
-    setForm({ name: "", description: "", perms: initEmptyPerms() })
-    setShowModal(true)
-  }
-
   function openEdit(r: Role) {
     setEditingRole(r)
     setForm({ name: r.name, description: r.description, perms: { ...r.perms } })
     setShowModal(true)
-  }
-
-  function togglePerm(permKey: string) {
-    setForm((prev) => ({
-      ...prev,
-      perms: { ...prev.perms, [permKey]: !prev.perms[permKey] },
-    }))
   }
 
   function togglePermInline(roleId: string, permKey: string) {
@@ -1983,13 +2061,13 @@ export function Roles() {
             <h2 className="text-lg font-bold text-slate-800">{role.name}</h2>
             {canManage && (
               <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={() => openEdit(role)}>Editar rol</Button>
-                <Button variant="danger" size="sm" onClick={() => handleDelete(role.id)}>Eliminar</Button>
+                <Button variant="secondary" size="sm" onClick={() => openEdit(role)}>Editar nombre</Button>
               </div>
             )}
           </div>
           <p className="text-sm text-slate-500">{role.description}</p>
           <p className="text-xs text-slate-400 mt-2">{role.permissions} permisos activos de {PERMISSIONS.length} totales</p>
+          <p className="text-[11px] text-slate-400 mt-1">Los roles del sistema son fijos: no se pueden crear ni eliminar, solo ajustar sus permisos.</p>
         </div>
         <div className="bg-white rounded-xl border border-slate-100 p-5">
           <div className="flex items-center justify-between mb-4">
@@ -2036,8 +2114,8 @@ export function Roles() {
           </div>
         </div>
 
-        <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title={editingRole ? "Editar rol" : "Nuevo rol"}>
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); editingRole ? handleEdit() : handleCreate() }}>
+        <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title="Editar rol">
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); handleEdit() }}>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre del rol</label>
               <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
@@ -2046,30 +2124,9 @@ export function Roles() {
               <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
               <input className={inputCls} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">Permisos</label>
-              <div className="space-y-3 max-h-64 overflow-y-auto">
-                {PERMISSION_CATEGORIES.map((cat) => (
-                  <div key={cat}>
-                    <p className="text-xs font-semibold text-slate-500 mb-1">{cat}</p>
-                    {PERMISSIONS.filter((p) => p.category === cat).map((perm) => (
-                      <label key={perm.key} className="flex items-center gap-2 py-1 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={form.perms[perm.key] ?? false}
-                          onChange={() => togglePerm(perm.key)}
-                          className="rounded"
-                        />
-                        <span className="text-sm text-slate-600">{perm.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
             <div className="flex justify-end gap-3 pt-2">
               <Button variant="secondary" onClick={() => { setShowModal(false); setEditingRole(null) }}>Cancelar</Button>
-              <Button type="submit">{editingRole ? "Guardar cambios" : "Crear rol"}</Button>
+              <Button type="submit">Guardar cambios</Button>
             </div>
           </form>
         </Modal>
@@ -2078,7 +2135,10 @@ export function Roles() {
   }
 
   return (
-    <PageShell title="Roles y permisos" action={canManage ? "Nuevo rol" : ""} onAction={canManage ? openCreate : undefined}>
+    <PageShell title="Roles y permisos">
+      <p className="text-xs text-slate-400 -mt-2 mb-4">
+        Roles fijos del sistema. Cada rol define qué puede hacer cada usuario; los permisos se ajustan por rol.
+      </p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {state.roles.map((r) => (
           <motion.div
@@ -2101,15 +2161,14 @@ export function Roles() {
             {canManage && (
               <div className="flex gap-2 mt-3 pt-3 border-t border-slate-100">
                 <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>Editar</Button>
-                <Button variant="ghost" size="sm" onClick={() => handleDelete(r.id)}>Eliminar</Button>
               </div>
             )}
           </motion.div>
         ))}
       </div>
 
-      <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title={editingRole ? "Editar rol" : "Nuevo rol"}>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); editingRole ? handleEdit() : handleCreate() }}>
+      <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title="Editar rol">
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); handleEdit() }}>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre del rol</label>
             <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
@@ -2118,30 +2177,9 @@ export function Roles() {
             <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
             <input className={inputCls} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Permisos</label>
-            <div className="space-y-3 max-h-64 overflow-y-auto">
-              {PERMISSION_CATEGORIES.map((cat) => (
-                <div key={cat}>
-                  <p className="text-xs font-semibold text-slate-500 mb-1">{cat}</p>
-                  {PERMISSIONS.filter((p) => p.category === cat).map((perm) => (
-                    <label key={perm.key} className="flex items-center gap-2 py-1 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.perms[perm.key] ?? false}
-                        onChange={() => togglePerm(perm.key)}
-                        className="rounded"
-                      />
-                      <span className="text-sm text-slate-600">{perm.label}</span>
-                    </label>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" onClick={() => { setShowModal(false); setEditingRole(null) }}>Cancelar</Button>
-            <Button type="submit">{editingRole ? "Guardar cambios" : "Crear rol"}</Button>
+            <Button type="submit">Guardar cambios</Button>
           </div>
         </form>
       </Modal>
@@ -2159,11 +2197,9 @@ export function Workload() {
     return {
       user: u,
       total: assigned.length,
-      pending: assigned.filter((t) => t.status === "assigned" || t.status === "overdue").length,
-      inProgress: assigned.filter(
-        (t) => t.status === "in_progress" || t.status === "review",
-      ).length,
-      completed: assigned.filter((t) => t.status === "finished").length,
+      pending: assigned.filter((t) => t.status === "assigned" || t.status === "returned").length,
+      submitted: assigned.filter((t) => t.status === "submitted").length,
+      completed: assigned.filter((t) => t.status === "approved").length,
     }
   })
 
@@ -2205,7 +2241,7 @@ export function Workload() {
             <div className="grid grid-cols-3 gap-4 mb-4">
               {[
                 { label: "Pendiente", val: ut.pending, color: "#94A3B8" },
-                { label: "En progreso", val: ut.inProgress, color: "#0EA5E9" },
+                { label: "Por confirmar", val: ut.submitted, color: "#8B5CF6" },
                 { label: "Completadas", val: ut.completed, color: "#16A34A" },
               ].map((s) => (
                 <div
@@ -2266,28 +2302,23 @@ export function Analytics() {
       color: "#94A3B8",
     },
     {
-      name: "Activa",
-      value: state.tasks.filter((t) => t.status === "active_task").length,
-      color: "#6366F1",
-    },
-    {
-      name: "En progreso",
-      value: state.tasks.filter((t) => t.status === "in_progress").length,
-      color: "#0EA5E9",
-    },
-    {
-      name: "En revisión",
-      value: state.tasks.filter((t) => t.status === "review").length,
+      name: "Pendiente de confirmación",
+      value: state.tasks.filter((t) => t.status === "submitted").length,
       color: "#8B5CF6",
     },
     {
-      name: "Finalizada",
-      value: state.tasks.filter((t) => t.status === "finished").length,
+      name: "Devuelta",
+      value: state.tasks.filter((t) => t.status === "returned").length,
+      color: "#F59E0B",
+    },
+    {
+      name: "Aprobada",
+      value: state.tasks.filter((t) => t.status === "approved").length,
       color: "#16A34A",
     },
     {
       name: "Atrasada",
-      value: state.tasks.filter((t) => t.status === "overdue").length,
+      value: state.tasks.filter((t) => isOverdueTask(t)).length,
       color: "#DC2626",
     },
   ].filter((s) => s.value > 0)
@@ -2296,7 +2327,7 @@ export function Analytics() {
     name: p.name.split(" ").slice(0, 2).join(" "),
     total: state.tasks.filter((t) => t.project === p.id).length,
     completadas: state.tasks.filter(
-      (t) => t.project === p.id && t.status === "finished",
+      (t) => t.project === p.id && t.status === "approved",
     ).length,
   }))
 
@@ -2526,7 +2557,7 @@ export function Analytics() {
               },
               {
                 label: "Informes en revisión",
-                val: state.reports.filter(
+                val: access.reports.filter(
                   (r) => r.status === "review" || r.status === "in_review",
                 ).length,
                 icon: "📋",
@@ -2534,8 +2565,8 @@ export function Analytics() {
               },
               {
                 label: "Tareas activas",
-                val: state.tasks.filter(
-                  (t) => t.status !== "finished",
+                val: access.tasks.filter(
+                  (t) => t.status !== "approved",
                 ).length,
                 icon: "⚡",
                 color: "bg-green-50 text-green-700",

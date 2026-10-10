@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/features/system/context/AuthContext";
-import type { PermissionKey, RoleKey } from "@/features/system/data/types";
+import type { PermissionKey } from "@/features/system/data/types";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -15,33 +15,31 @@ interface NavItem {
   icon: (props: { className?: string }) => ReactNode;
   path: string;
   permission?: PermissionKey;
-  /** Roles que pueden ver este item (además del permiso). */
-  roles?: RoleKey[];
 }
 
 interface NavSection {
   label: string;
-  /** Roles que pueden ver la sección (además del permiso del item). */
-  roles?: RoleKey[];
   items: NavItem[];
 }
 
-// Menú del sistema: se construye por permisos (qué puede hacer) y por rol
-// (qué módulos le corresponden). Así el Administrador no ve un panel lleno de
-// funciones operativas y el Especialista no ve administración.
+// Menú del sistema: se deriva SOLO de los permisos del rol (y de la
+// participación, que se aplica dentro de cada página). Así el menú siempre
+// queda coherente con las acciones realmente disponibles.
+//   - Gerencia / Gerencia adm.: ven todo lo que su matriz de permisos habilita.
+//   - Especialista: proyectos, tareas propias, documentación y actividades.
+//   - Archivo: proyectos (lectura), documentación y actividades (sin tareas).
 const sections: NavSection[] = [
   {
     label: "PRINCIPAL",
     items: [
       { id: "dashboard", label: "Inicio", icon: HomeIcon, path: "/app/dashboard" },
       { id: "projects", label: "Proyectos", icon: FolderIcon, path: "/app/projects", permission: "PROJECT_VIEW" },
-      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks", permission: "TASK_VIEW", roles: ["GERENTE", "ESPECIALISTA"] },
-      { id: "calendar", label: "Calendario", icon: CalendarIcon, path: "/app/calendar", permission: "CALENDAR_VIEW", roles: ["GERENTE"] },
+      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks", permission: "TASK_VIEW" },
+      { id: "calendar", label: "Calendario", icon: CalendarIcon, path: "/app/calendar", permission: "CALENDAR_VIEW" },
     ],
   },
   {
     label: "DOCUMENTACIÓN",
-    roles: ["GERENTE", "ESPECIALISTA"],
     items: [
       { id: "reports", label: "Informes", icon: DocumentTextIcon, path: "/app/reports", permission: "REPORT_VIEW" },
       { id: "logs", label: "Bitácoras", icon: BookIcon, path: "/app/logs", permission: "LOG_VIEW" },
@@ -52,7 +50,6 @@ const sections: NavSection[] = [
   },
   {
     label: "ACTIVIDADES",
-    roles: ["GERENTE", "ESPECIALISTA"],
     items: [
       { id: "meetings", label: "Reuniones", icon: UsersIcon, path: "/app/meetings", permission: "MEETING_VIEW" },
       { id: "fieldvisits", label: "Visitas de campo", icon: MapPinIcon, path: "/app/fieldvisits", permission: "VISIT_VIEW" },
@@ -60,14 +57,12 @@ const sections: NavSection[] = [
   },
   {
     label: "ACCESOS",
-    roles: ["GERENTE"],
     items: [
       { id: "accesses", label: "Accesos concedidos", icon: KeyIcon, path: "/app/accesses", permission: "ACCESS_GRANT" },
     ],
   },
   {
     label: "ANÁLISIS",
-    roles: ["GERENTE"],
     items: [
       { id: "workload", label: "Carga de trabajo", icon: ChartBarIcon, path: "/app/workload", permission: "ANALYTICS_VIEW" },
       { id: "analytics", label: "Reportes", icon: ChartPieIcon, path: "/app/analytics", permission: "ANALYTICS_VIEW" },
@@ -75,7 +70,6 @@ const sections: NavSection[] = [
   },
   {
     label: "ADMINISTRACIÓN",
-    roles: ["ADMIN"],
     items: [
       { id: "users", label: "Usuarios", icon: UserIcon, path: "/app/users", permission: "USER_MANAGE" },
       { id: "roles", label: "Roles y permisos", icon: ShieldIcon, path: "/app/roles", permission: "ROLE_MANAGE" },
@@ -91,20 +85,18 @@ function KeyIcon({ className }: { className?: string }) {
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { hasPermission, role } = useAuth();
+  const { hasPermission } = useAuth();
 
   const currentPath = location.pathname;
   const activeId = currentPath.replace("/app/", "").split("/")[0] || "dashboard";
 
-  const roleKey = role?.key;
-  const inRole = (roles?: RoleKey[]) => !roles || (!!roleKey && roles.includes(roleKey));
-
+  // El menú se filtra solo por permisos: si el rol no tiene el permiso del
+  // item, no ve la entrada. La participación se aplica dentro de cada página.
   const visibleSections = sections
-    .filter((section) => inRole(section.roles))
     .map((section) => ({
       ...section,
       items: section.items.filter(
-        (item) => inRole(item.roles) && (!item.permission || hasPermission(item.permission))
+        (item) => !item.permission || hasPermission(item.permission)
       ),
     }))
     .filter((section) => section.items.length > 0);
