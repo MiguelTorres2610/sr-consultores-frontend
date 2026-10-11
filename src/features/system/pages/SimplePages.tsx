@@ -1,5 +1,6 @@
-import { useState } from "react"
-import { motion } from "framer-motion"
+import { useState, useEffect } from "react"
+import { motion, AnimatePresence } from "framer-motion"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import Badge from "@/features/system/components/ui/Badge"
 import Button from "@/features/system/components/ui/Button"
 import Modal from "@/features/system/components/ui/Modal"
@@ -7,16 +8,15 @@ import WizardModal from "@/features/system/components/ui/WizardModal"
 import Avatar, { AvatarGroup } from "@/features/system/components/ui/Avatar"
 import ProgressBar from "@/features/system/components/ui/ProgressBar"
 import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation"
-import {
-  logEntries,
-  minutes,
-  emails,
-  documents,
-  meetings,
-  fieldVisits,
-  projects,
-  users,
-} from "@/features/system/data/mockData"
+import { useAuth } from "@/features/system/context/AuthContext"
+import { useData } from "@/features/system/context/DataContext"
+import { useAccess } from "@/features/system/security/useAccess"
+import { isOverdueTask } from "@/features/system/security/accessControl"
+import AccessPanel from "@/features/system/components/access/AccessPanel"
+import RestrictedNotice from "@/features/system/components/access/RestrictedNotice"
+import { newId } from "@/features/system/services/repository"
+import { PERMISSIONS, PERMISSION_CATEGORIES } from "@/features/system/security/permissions"
+import type { User, Role, RoleKey, Minute, Meeting, Project } from "@/features/system/data/types"
 
 const thCls =
   "px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider"
@@ -24,18 +24,45 @@ const tdCls = "px-4 py-3 text-sm text-slate-700"
 const inputCls =
   "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400"
 
+function SearchInput({ value, onChange, placeholder = "Buscar..." }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <div className="relative">
+      <svg className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+      </svg>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600 w-44"
+      />
+    </div>
+  )
+}
+
 // ===================== LOGS =====================
 export function Logs() {
   const [showModal, setShowModal] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const { state } = useData()
+  const access = useAccess()
+
   const [filterProject, setFilterProject] = useState("all")
   const [filterStatus, setFilterStatus] = useState("all")
-  const log = logEntries.find((l) => l.id === selected)
+  const [search, setSearch] = useState("")
+  const log = access.logs.find((l) => l.id === selected)
 
-  const filtered = logEntries.filter((l) => {
+  const q = search.trim().toLowerCase()
+  const filtered = access.logs.filter((l) => {
     const mp = filterProject === "all" || l.project === filterProject
     const ms = filterStatus === "all" || l.status === filterStatus
-    return mp && ms
+    const mh =
+      !q ||
+      [l.content, state.projects.find((p) => p.id === l.project)?.name ?? "", state.users.find((u) => u.id === l.user)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    return mp && ms && mh
   })
 
   if (selected && log) {
@@ -45,17 +72,18 @@ export function Logs() {
   return (
     <PageShell
       title="Bitácoras"
-      action="Crear bitácora"
-      onAction={() => setShowModal(true)}
+      action={access.hasPermission("LOG_CREATE") ? "Crear bitácora" : ""}
+      onAction={access.hasPermission("LOG_CREATE") ? () => setShowModal(true) : undefined}
       extra={
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          <SearchInput value={search} onChange={setSearch} placeholder="Buscar bitácora..." />
           <select
             value={filterProject}
             onChange={(e) => setFilterProject(e.target.value)}
             className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
           >
             <option value="all">Todos los proyectos</option>
-            {projects.map((p) => (
+            {access.projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name.split(" ").slice(0, 3).join(" ")}
               </option>
@@ -75,7 +103,7 @@ export function Logs() {
     >
       <div className="space-y-3">
         {filtered.map((l) => {
-          const project = projects.find((p) => p.id === l.project)
+          const project = state.projects.find((p) => p.id === l.project)
           return (
             <div
               key={l.id}
@@ -125,7 +153,7 @@ export function Logs() {
         })}
         {filtered.length === 0 && (
           <div className="py-12 text-center text-sm text-slate-400">
-            No hay bitácoras registradas.
+            No hay bitácoras con esta búsqueda o filtros.
           </div>
         )}
       </div>
@@ -137,8 +165,9 @@ export function Logs() {
 }
 
 function LogDetailPage({ log, onBack }: { log: any; onBack: () => void }) {
+  const { state } = useData()
   const [signed, setSigned] = useState(!!log.signedDoc)
-  const project = projects.find((p) => p.id === log.project)
+  const project = state.projects.find((p) => p.id === log.project)
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <button
@@ -348,10 +377,11 @@ function LogDetailPage({ log, onBack }: { log: any; onBack: () => void }) {
 }
 
 function LogWizard({ onClose }: { onClose: () => void }) {
+  const { state } = useData()
   const [step, setStep] = useState(0)
   const { validate, getFieldError, fieldCls } = useWizardValidation()
   const [form, setForm] = useState({
-    project: projects[0]?.id || "",
+    project: state.projects[0]?.id || "",
     location: "",
     date: "",
     reportNumber: "",
@@ -418,7 +448,7 @@ function LogWizard({ onClose }: { onClose: () => void }) {
               onChange={(e) => set("project", e.target.value)}
               className={fieldCls("project")}
             >
-              {projects.map((p) => (
+              {state.projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
@@ -530,7 +560,7 @@ function LogWizard({ onClose }: { onClose: () => void }) {
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-2">Participantes</label>
             <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
-              {users.map((u) => (
+              {state.users.map((u) => (
                 <label
                   key={u.id}
                   className={`flex items-center gap-2.5 p-2 rounded-lg cursor-pointer border transition-colors ${
@@ -634,12 +664,85 @@ function LogSection({
 
 // ===================== MINUTES =====================
 export function Minutes() {
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { state, saveMinute } = useData()
+  const access = useAccess()
+
   const [showModal, setShowModal] = useState(false)
+  const [selectedMinute, setSelectedMinute] = useState<Minute | null>(null)
+  const [search, setSearch] = useState("")
+
+  // Handle ?open=<minuteId> from URL (e.g., notification click)
+  useEffect(() => {
+    const openId = searchParams.get("open")
+    if (openId) {
+      const minute = state.minutes.find((m) => m.id === openId)
+      if (minute) {
+        setSelectedMinute(minute)
+        setSearchParams({}, { replace: true })
+      }
+    }
+  }, [searchParams, state.minutes, setSearchParams])
+
+  const userMinutes = access.minutes
+  // Crear actas: basta con el permiso (Gerencia, Gerencia adm. y Archivo);
+  // no requiere ser responsable del proyecto.
+  const canCreateMinute = access.hasPermission("MINUTE_CREATE")
+
+  const q = search.trim().toLowerCase()
+  const filteredMinutes = userMinutes.filter(
+    (m) =>
+      !q ||
+      [m.description, m.date, state.projects.find((p) => p.id === m.project)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  )
+
+  if (selectedMinute) {
+    const project = state.projects.find((p) => p.id === selectedMinute.project)
+    const linkedMeeting = selectedMinute.meetingId ? state.meetings.find((m) => m.id === selectedMinute.meetingId) : null
+
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <button onClick={() => setSelectedMinute(null)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+          Volver a actas
+        </button>
+        <div className="bg-white rounded-xl border border-slate-100 p-6 mb-6">
+          <div className="flex items-start justify-between">
+            <div>
+              <h1 className="text-xl font-bold text-slate-800 mb-2">Acta del {selectedMinute.date}</h1>
+              <div className="flex items-center gap-3">
+                <Badge status="signed" />
+                {linkedMeeting && <span className="text-xs text-slate-400">Reunión: {linkedMeeting.topic}</span>}
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-slate-400 mb-1">Proyecto</p>
+              <p className="text-sm font-medium text-slate-700">{project?.name}</p>
+              <div className="mt-2"><Avatar userId={selectedMinute.responsible} size="sm" showName /></div>
+            </div>
+          </div>
+          <p className="text-sm text-slate-600 leading-relaxed mt-4 whitespace-pre-line">{selectedMinute.description}</p>
+        </div>
+        <AccessPanel
+          resourceType="ACTA"
+          resourceId={selectedMinute.id}
+          projectId={selectedMinute.project}
+          label={`Acta del ${selectedMinute.date}`}
+        />
+      </div>
+    )
+  }
+
   return (
     <PageShell
       title="Actas"
-      action="Crear acta"
-      onAction={() => setShowModal(true)}
+      action={canCreateMinute ? "Crear acta" : ""}
+      onAction={canCreateMinute ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar acta..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -655,12 +758,13 @@ export function Minutes() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {minutes.map((m) => {
-              const project = projects.find((p) => p.id === m.project)
+            {filteredMinutes.map((m) => {
+              const project = state.projects.find((p) => p.id === m.project)
               return (
                 <tr
                   key={m.id}
-                  className="hover:bg-slate-50/50 transition-colors"
+                  className="hover:bg-slate-50/50 transition-colors cursor-pointer"
+                  onClick={() => setSelectedMinute(m)}
                 >
                   <td className={`${tdCls} text-slate-400 whitespace-nowrap`}>
                     {m.date}
@@ -686,61 +790,191 @@ export function Minutes() {
             })}
           </tbody>
         </table>
+        {filteredMinutes.length === 0 && (
+          <div className="py-12 text-center text-sm text-slate-400">
+            No hay actas con esta búsqueda para tus proyectos.
+          </div>
+        )}
       </div>
       <Modal
         isOpen={showModal}
         onClose={() => setShowModal(false)}
         title="Crear acta"
       >
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setShowModal(false)
+        <MinuteCreateWizard
+          onClose={() => setShowModal(false)}
+          onCreated={(newMinute) => {
+            setSelectedMinute(newMinute)
           }}
-        >
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Proyecto
-            </label>
-            <select className={inputCls}>
-              {projects.map((p) => (
-                <option key={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Fecha
-            </label>
-            <input type="date" className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Descripción
-            </label>
-            <textarea rows={5} className={inputCls} />
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setShowModal(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit">Crear</Button>
-          </div>
-        </form>
+        />
       </Modal>
     </PageShell>
   )
 }
 
+function MinuteCreateWizard({ onClose, onCreated }: { onClose: () => void; onCreated: (minute: Minute) => void }) {
+  const [step, setStep] = useState(0)
+  const { validate, getFieldError, fieldCls } = useWizardValidation()
+  const { state, saveMinute } = useData()
+  const access = useAccess()
+
+  // Cualquier proyecto visible sirve para crear el acta (Gerencia, Gerencia
+  // adm. y Archivo ven todos; el especialista solo los suyos).
+  const defaultProject = access.projects[0]?.id || ""
+
+  const [form, setForm] = useState({
+    project: defaultProject,
+    date: new Date().toISOString().slice(0, 10),
+    meetingId: "",
+    description: "",
+  })
+
+  const projectMeetings = state.meetings.filter((m) => m.project === form.project)
+
+  const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }))
+
+  function handleFinish() {
+    if (
+      !validate(
+        { ...form, meetingId: form.meetingId || "none" },
+        {
+          project: { required: true, label: "Proyecto" },
+          date: { required: true, label: "Fecha" },
+          description: { required: true, label: "Descripción" },
+        }
+      )
+    )
+      return
+
+    const minute: Minute = {
+      id: newId("mi"),
+      project: form.project,
+      date: form.date,
+      responsible: access.userId || state.users[0]?.id || "",
+      description: form.description.trim(),
+      meetingId: form.meetingId || undefined,
+    }
+    saveMinute(minute)
+    onCreated(minute)
+    onClose()
+  }
+
+  return (
+    <WizardModal
+      isOpen
+      onClose={onClose}
+      title="Crear acta"
+      steps={[
+        { label: "Proyecto y fecha" },
+        { label: "Reunión vinculada (opcional)" },
+        { label: "Descripción" },
+      ]}
+      currentStep={step}
+      onStepChange={setStep}
+      onFinish={handleFinish}
+      finishLabel="Crear acta"
+    >
+      {step === 0 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={form.project}
+              onChange={(e) => set("project", e.target.value)}
+              className={fieldCls("project")}
+            >
+              {access.projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            {getFieldError("project") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha <span className="text-red-500">*</span></label>
+            <input
+              type="date"
+              required
+              value={form.date}
+              onChange={(e) => set("date", e.target.value)}
+              className={fieldCls("date")}
+            />
+            {getFieldError("date") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("date")}</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Reunión vinculada (opcional)</label>
+            <select
+              value={form.meetingId}
+              onChange={(e) => set("meetingId", e.target.value)}
+              className={inputCls}
+            >
+              <option value="">Sin reunión vinculada</option>
+              {projectMeetings.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.date} · {m.topic}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción / Acuerdos <span className="text-red-500">*</span></label>
+            <textarea
+              rows={6}
+              required
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Resumen de acuerdos, compromisos y puntos tratados..."
+              className={fieldCls("description")}
+            />
+            {getFieldError("description") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("description")}</p>
+            )}
+          </div>
+        </div>
+      )}
+    </WizardModal>
+  )
+}
+
 // ===================== EMAILS =====================
 export function Emails() {
+  const { state } = useData()
+  const access = useAccess()
+
   const [showModal, setShowModal] = useState(false)
+  const [search, setSearch] = useState("")
+
+  const q = search.trim().toLowerCase()
+  const filtered = access.emails.filter(
+    (e) =>
+      !q ||
+      [e.sender, e.recipient, e.subject, state.projects.find((p) => p.id === e.project)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  )
+
   return (
     <PageShell
       title="Correos y documentación recibida"
-      action="Registrar correo"
-      onAction={() => setShowModal(true)}
+      action={access.hasPermission("EMAIL_REGISTER") ? "Registrar correo" : ""}
+      onAction={access.hasPermission("EMAIL_REGISTER") ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar correo..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -756,8 +990,8 @@ export function Emails() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {emails.map((e) => {
-              const project = projects.find((p) => p.id === e.project)
+            {filtered.map((e) => {
+              const project = state.projects.find((p) => p.id === e.project)
               return (
                 <tr
                   key={e.id}
@@ -777,6 +1011,13 @@ export function Emails() {
                 </tr>
               )
             })}
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={5} className="py-10 text-center text-sm text-slate-400">
+                  No hay correos con esta búsqueda.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -805,7 +1046,7 @@ export function Emails() {
               Proyecto
             </label>
             <select className={inputCls}>
-              {projects.map((p) => (
+              {access.projects.map((p) => (
                 <option key={p.id}>{p.name}</option>
               ))}
             </select>
@@ -856,31 +1097,43 @@ const FILE_TYPES_FILTER = [
 ]
 
 export function Files() {
+  const { state } = useData()
+  const access = useAccess()
+
   const [viewMode, setViewMode] = useState<"table" | "cards">("table")
   const [showModal, setShowModal] = useState(false)
   const [filterProject, setFilterProject] = useState("all")
   const [filterType, setFilterType] = useState("Todos")
+  const [search, setSearch] = useState("")
 
-  const filtered = documents.filter((d) => {
+  const q = search.trim().toLowerCase()
+  const filtered = access.documents.filter((d) => {
     const mp = filterProject === "all" || d.project === filterProject
     const mt = filterType === "Todos" || d.type === filterType
-    return mp && mt
+    const mh =
+      !q ||
+      [d.name, d.type, state.projects.find((p) => p.id === d.project)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    return mp && mt && mh
   })
 
   return (
     <PageShell
       title="Archivos"
-      action="Subir archivo"
-      onAction={() => setShowModal(true)}
+      action={access.hasPermission("DOC_MANAGE") ? "Subir archivo" : ""}
+      onAction={access.hasPermission("DOC_MANAGE") ? () => setShowModal(true) : undefined}
       extra={
         <div className="flex items-center gap-2">
+          <SearchInput value={search} onChange={setSearch} placeholder="Buscar archivo..." />
           <select
             value={filterProject}
             onChange={(e) => setFilterProject(e.target.value)}
             className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
           >
             <option value="all">Todos los proyectos</option>
-            {projects.map((p) => (
+            {access.projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name.split(" ").slice(0, 3).join(" ")}
               </option>
@@ -935,7 +1188,7 @@ export function Files() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {filtered.map((d) => {
-                const project = projects.find((p) => p.id === d.project)
+                const project = state.projects.find((p) => p.id === d.project)
                 return (
                   <tr
                     key={d.id}
@@ -1031,7 +1284,7 @@ export function Files() {
               Proyecto
             </label>
             <select className={inputCls}>
-              {projects.map((p) => (
+              {access.projects.map((p) => (
                 <option key={p.id}>{p.name}</option>
               ))}
             </select>
@@ -1069,12 +1322,30 @@ export function Files() {
 
 // ===================== MEETINGS =====================
 export function Meetings() {
+  const navigate = useNavigate()
+  const { state, saveMeeting } = useData()
+  const access = useAccess()
+
   const [showModal, setShowModal] = useState(false)
+  const [search, setSearch] = useState("")
+
+  const q = search.trim().toLowerCase()
+  const userMeetings = access.meetings.filter((m) => m.type === "meeting").filter((m) => {
+    if (!q) return true
+    const project = state.projects.find((p) => p.id === m.project)
+    return [m.topic, m.location, m.date, project?.name ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(q)
+  })
+  const canCreateMeeting = access.hasPermission("MEETING_CREATE") && access.projects.some((p) => access.canManageProject(p.id))
+
   return (
     <PageShell
       title="Reuniones"
-      action="Registrar reunión"
-      onAction={() => setShowModal(true)}
+      action={canCreateMeeting ? "Registrar reunión" : ""}
+      onAction={canCreateMeeting ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar reunión..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -1087,6 +1358,7 @@ export function Meetings() {
                 "Proyecto",
                 "Lugar",
                 "Participantes",
+                "",
               ].map((h) => (
                 <th key={h} className={thCls}>
                   {h}
@@ -1095,51 +1367,66 @@ export function Meetings() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {meetings
-              .filter((m) => m.type === "meeting")
-              .map((m) => {
-                const project = projects.find((p) => p.id === m.project)
-                return (
-                  <tr
-                    key={m.id}
-                    className="hover:bg-slate-50/50 transition-colors"
-                  >
-                    <td className={`${tdCls} text-slate-400`}>{m.date}</td>
-                    <td className={tdCls}>{m.time}</td>
-                    <td className={tdCls}>
-                      <span className="font-medium">{m.topic}</span>
-                    </td>
-                    <td className={tdCls}>
-                      <span className="text-xs text-slate-400">
-                        {project?.name}
-                      </span>
-                    </td>
-                    <td className={`${tdCls} text-slate-400`}>{m.location}</td>
-                    <td className={tdCls}>
-                      <AvatarGroup userIds={m.participants} />
-                    </td>
-                  </tr>
-                )
-              })}
+            {userMeetings.map((m) => {
+              const project = state.projects.find((p) => p.id === m.project)
+              return (
+                <tr
+                  key={m.id}
+                  className="hover:bg-slate-50/50 transition-colors cursor-pointer"
+                  onClick={() => navigate(`/app/meetings/${m.id}`)}
+                >
+                  <td className={`${tdCls} text-slate-400`}>{m.date}</td>
+                  <td className={tdCls}>{m.time}</td>
+                  <td className={tdCls}>
+                    <span className="font-medium">{m.topic}</span>
+                  </td>
+                  <td className={tdCls}>
+                    <span className="text-xs text-slate-400">
+                      {project?.name}
+                    </span>
+                  </td>
+                  <td className={`${tdCls} text-slate-400`}>{m.location}</td>
+                  <td className={tdCls}>
+                    <AvatarGroup userIds={m.participants} />
+                  </td>
+                  <td className={tdCls}>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/app/meetings/${m.id}`)}>
+                      Ver
+                    </Button>
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
+        {userMeetings.length === 0 && (
+          <div className="py-12 text-center text-sm text-slate-400">
+            No hay reuniones con esta búsqueda para tus proyectos.
+          </div>
+        )}
       </div>
       {showModal && (
-        <MeetingWizard onClose={() => setShowModal(false)} />
+        <MeetingCreateWizard onClose={() => setShowModal(false)} />
       )}
     </PageShell>
   )
 }
 
-function MeetingWizard({ onClose }: { onClose: () => void }) {
+function MeetingCreateWizard({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0)
   const { validate, getFieldError, fieldCls } = useWizardValidation()
+  const { state, saveMeeting } = useData()
+  const access = useAccess()
+
+  const manageableProjects = access.projects.filter((p) => access.canManageProject(p.id))
+  const defaultProject = manageableProjects[0]?.id || access.projects[0]?.id || ""
+
   const [form, setForm] = useState({
     topic: "",
-    project: projects[0]?.id || "",
-    date: "",
-    time: "",
-    location: "",
+    project: defaultProject,
+    date: new Date().toISOString().slice(0, 10),
+    time: "10:00",
+    location: "Sala de conferencias / Zoom",
     participants: [] as string[],
   })
 
@@ -1155,10 +1442,30 @@ function MeetingWizard({ onClose }: { onClose: () => void }) {
   }
 
   function handleFinish() {
-    if (!validate(form, {
-      topic: { required: true, label: "Tema de la reunión" },
-      project: { required: true, label: "Proyecto" },
-    })) return
+    if (
+      !validate(
+        { ...form, participants: form.participants.length ? "ok" : "" },
+        {
+          topic: { required: true, label: "Tema de la reunión" },
+          project: { required: true, label: "Proyecto" },
+          date: { required: true, label: "Fecha" },
+          participants: { required: true, label: "Al menos un participante" },
+        }
+      )
+    )
+      return
+
+    saveMeeting({
+      id: newId("m"),
+      topic: form.topic.trim(),
+      project: form.project,
+      date: form.date,
+      time: form.time,
+      location: form.location.trim(),
+      participants: form.participants.length > 0 ? form.participants : [access.userId || "u1"],
+      type: "meeting",
+      files: [],
+    })
     onClose()
   }
 
@@ -1203,7 +1510,7 @@ function MeetingWizard({ onClose }: { onClose: () => void }) {
               onChange={(e) => set("project", e.target.value)}
               className={fieldCls("project")}
             >
-              {projects.map((p) => (
+              {manageableProjects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
@@ -1219,21 +1526,11 @@ function MeetingWizard({ onClose }: { onClose: () => void }) {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha</label>
-              <input
-                type="date"
-                value={form.date}
-                onChange={(e) => set("date", e.target.value)}
-                className={fieldCls("date")}
-              />
+              <input type="date" value={form.date} onChange={(e) => set("date", e.target.value)} className={fieldCls("date")} />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">Hora</label>
-              <input
-                type="time"
-                value={form.time}
-                onChange={(e) => set("time", e.target.value)}
-                className={fieldCls("time")}
-              />
+              <input type="time" value={form.time} onChange={(e) => set("time", e.target.value)} className={fieldCls("time")} />
             </div>
           </div>
           <div>
@@ -1254,7 +1551,7 @@ function MeetingWizard({ onClose }: { onClose: () => void }) {
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">Participantes</label>
             <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
-              {users.map((u) => (
+              {state.users.map((u) => (
                 <label
                   key={u.id}
                   className={`flex items-center gap-2.5 p-2 rounded-lg cursor-pointer border transition-colors ${
@@ -1271,14 +1568,15 @@ function MeetingWizard({ onClose }: { onClose: () => void }) {
                   />
                   <div className="w-6 h-6 rounded-full text-white text-[9px] font-bold flex items-center justify-center shrink-0" style={{ background: u.color }}>{u.avatar}</div>
                   <span className="text-sm text-slate-700 flex-1">{u.name}</span>
-                  <span className="text-xs text-slate-400">{u.role}</span>
+                  <span className="text-xs text-slate-400">{access.roleOfUser(u.id)?.name ?? u.role}</span>
                 </label>
               ))}
             </div>
             {form.participants.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {form.participants.map((id) => {
-                  const u = users.find((u) => u.id === id)!
+                  const u = state.users.find((x) => x.id === id)
+                  if (!u) return null
                   return (
                     <span key={id} className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-0.5 rounded-full text-xs font-medium text-white" style={{ background: u.color }}>
                       <span className="text-[10px]">{u.avatar}</span>
@@ -1298,12 +1596,26 @@ function MeetingWizard({ onClose }: { onClose: () => void }) {
 
 // ===================== FIELD VISITS =====================
 export function FieldVisits() {
+  const { state } = useData()
+  const access = useAccess()
+
   const [selected, setSelected] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
-  const visit = fieldVisits.find((v) => v.id === selected)
+  const [search, setSearch] = useState("")
+  const visit = access.visits.find((v) => v.id === selected)
+
+  const q = search.trim().toLowerCase()
+  const filteredVisits = access.visits.filter((v) => {
+    if (!q) return true
+    const project = state.projects.find((p) => p.id === v.project)
+    return [v.location, v.objective, v.date, project?.name ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(q)
+  })
 
   if (selected && visit) {
-    const project = projects.find((p) => p.id === visit.project)
+    const project = state.projects.find((p) => p.id === visit.project)
     return (
       <div className="p-6 max-w-5xl mx-auto">
         <button
@@ -1338,7 +1650,7 @@ export function FieldVisits() {
                   ["Objetivo", visit.objective],
                   [
                     "Responsable",
-                    users.find((u) => u.id === visit.responsible)?.name,
+                    state.users.find((u) => u.id === visit.responsible)?.name,
                   ],
                 ].map(([k, v]) => (
                   <div key={k as string} className="flex gap-3">
@@ -1390,8 +1702,9 @@ export function FieldVisits() {
   return (
     <PageShell
       title="Visitas de campo"
-      action="Registrar visita"
-      onAction={() => setShowModal(true)}
+      action={access.hasPermission("VISIT_CREATE") ? "Registrar visita" : ""}
+      onAction={access.hasPermission("VISIT_CREATE") ? () => setShowModal(true) : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar visita..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
@@ -1413,8 +1726,8 @@ export function FieldVisits() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {fieldVisits.map((v) => {
-              const project = projects.find((p) => p.id === v.project)
+            {filteredVisits.map((v) => {
+              const project = state.projects.find((p) => p.id === v.project)
               return (
                 <tr
                   key={v.id}
@@ -1447,6 +1760,13 @@ export function FieldVisits() {
                 </tr>
               )
             })}
+            {filteredVisits.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-10 text-center text-sm text-slate-400">
+                  No hay visitas con esta búsqueda.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -1467,7 +1787,7 @@ export function FieldVisits() {
               Proyecto
             </label>
             <select className={inputCls}>
-              {projects.map((p) => (
+              {access.projects.map((p) => (
                 <option key={p.id}>{p.name}</option>
               ))}
             </select>
@@ -1506,102 +1826,168 @@ export function FieldVisits() {
 
 // ===================== USERS =====================
 export function Users() {
+  const { state, saveUser, update } = useData()
+  const access = useAccess()
+
   const [showModal, setShowModal] = useState(false)
+  const [editingUser, setEditingUser] = useState<User | null>(null)
+  const [form, setForm] = useState({ name: "", email: "", roleId: "role3", status: "active" as User["status"] })
+  const [search, setSearch] = useState("")
+
+  const canManage = access.hasPermission("USER_MANAGE")
+
+  const q = search.trim().toLowerCase()
+  const filteredUsers = state.users.filter(
+    (u) =>
+      !q ||
+      [u.name, u.email, u.role, state.roles.find((r) => r.id === u.roleId)?.name ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  )
+
+  function handleCreate() {
+    if (!form.name || !form.email) return
+    const newUser: User = {
+      id: newId("u"),
+      name: form.name,
+      email: form.email,
+      password: "cambio123",
+      roleId: form.roleId,
+      role: state.roles.find((r) => r.id === form.roleId)?.name || "Consultor",
+      avatar: form.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase(),
+      status: form.status,
+      color: "#6366F1",
+    }
+    saveUser(newUser)
+    setForm({ name: "", email: "", roleId: "role3", status: "active" })
+    setShowModal(false)
+  }
+
+  function handleEdit() {
+    if (!editingUser || !form.name || !form.email) return
+    update("users", (prev) =>
+      prev.map((u) =>
+        u.id === editingUser.id
+          ? { ...u, name: form.name, email: form.email, roleId: form.roleId, role: state.roles.find((r) => r.id === form.roleId)?.name || u.role, status: form.status }
+          : u
+      )
+    )
+    setEditingUser(null)
+    setForm({ name: "", email: "", roleId: "role3", status: "active" })
+    setShowModal(false)
+  }
+
+  function openEdit(u: User) {
+    setEditingUser(u)
+    setForm({ name: u.name, email: u.email, roleId: u.roleId || "role3", status: u.status })
+    setShowModal(true)
+  }
+
+  // Get projects for each user
+  function getUserProjects(userId: string) {
+    return state.projects.filter((p) => p.manager === userId || p.members.includes(userId))
+  }
+
   return (
     <PageShell
       title="Usuarios"
-      action="Nuevo usuario"
-      onAction={() => setShowModal(true)}
+      action={canManage ? "Nuevo usuario" : ""}
+      onAction={canManage ? () => { setEditingUser(null); setForm({ name: "", email: "", roleId: "role3", status: "active" }); setShowModal(true) } : undefined}
+      extra={<SearchInput value={search} onChange={setSearch} placeholder="Buscar usuario..." />}
     >
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-sm">
         <table className="w-full">
           <thead className="border-b border-slate-100 bg-slate-50">
             <tr>
-              {["Usuario", "Email", "Rol", "Estado", ""].map((h) => (
-                <th key={h} className={thCls}>
-                  {h}
-                </th>
+              {["Usuario", "Email", "Rol", "Proyectos", "Estado", ""].map((h) => (
+                <th key={h} className={thCls}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {users.map((u) => (
-              <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
-                <td className={tdCls}>
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold"
-                      style={{ background: u.color }}
-                    >
-                      {u.avatar}
+            {filteredUsers.map((u) => {
+              const userRole = state.roles.find((r) => r.id === u.roleId)
+              const userProjects = getUserProjects(u.id)
+              return (
+                <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
+                  <td className={tdCls}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold" style={{ background: u.color }}>
+                        {u.avatar}
+                      </div>
+                      <span className="font-medium">{u.name}</span>
                     </div>
-                    <span className="font-medium">{u.name}</span>
-                  </div>
-                </td>
-                <td className={`${tdCls} text-slate-400`}>{u.email}</td>
-                <td className={tdCls}>
-                  <span className="text-xs">{u.role}</span>
-                </td>
-                <td className={tdCls}>
-                  <Badge
-                    status={u.status === "active" ? "active" : "paused"}
-                    size="sm"
-                  />
-                </td>
-                <td className={tdCls}>
-                  <Button variant="ghost" size="sm">
-                    Editar
-                  </Button>
+                  </td>
+                  <td className={`${tdCls} text-slate-400`}>{u.email}</td>
+                  <td className={tdCls}>
+                    <span className="text-xs bg-slate-100 px-2 py-1 rounded-full">{userRole?.name || u.role}</span>
+                  </td>
+                  <td className={tdCls}>
+                    <div className="flex flex-wrap gap-1">
+                      {userProjects.map((p) => (
+                        <span key={p.id} className="text-[10px] bg-sky-50 text-sky-700 px-2 py-0.5 rounded">
+                          {p.name}
+                        </span>
+                      ))}
+                      {userProjects.length === 0 && (
+                        <span className="text-[10px] text-slate-400">Sin proyectos asignados</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className={tdCls}>
+                    <Badge status={u.status === "active" ? "active" : "paused"} size="sm" />
+                  </td>
+                  <td className={tdCls}>
+                    {canManage && (
+                      <Button variant="ghost" size="sm" onClick={() => openEdit(u)}>Editar</Button>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+            {filteredUsers.length === 0 && (
+              <tr>
+                <td colSpan={6} className="py-10 text-center text-sm text-slate-400">
+                  No hay usuarios con esta búsqueda.
                 </td>
               </tr>
-            ))}
+            )}
           </tbody>
         </table>
       </div>
       <Modal
         isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        title="Nuevo usuario"
+        onClose={() => { setShowModal(false); setEditingUser(null) }}
+        title={editingUser ? "Editar usuario" : "Nuevo usuario"}
       >
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setShowModal(false)
-          }}
-        >
-          {["Nombre completo", "Correo electrónico"].map((l) => (
-            <div key={l}>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                {l}
-              </label>
-              <input className={inputCls} />
-            </div>
-          ))}
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); editingUser ? handleEdit() : handleCreate() }}>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Rol
-            </label>
-            <select className={inputCls}>
-              <option>Administrador</option>
-              <option>Gerente de Proyecto</option>
-              <option>Consultor</option>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre completo</label>
+            <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Correo electrónico</label>
+            <input className={inputCls} type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Rol</label>
+            <select className={inputCls} value={form.roleId} onChange={(e) => setForm((p) => ({ ...p, roleId: e.target.value }))}>
+              {state.roles.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Estado
-            </label>
-            <select className={inputCls}>
-              <option>Activo</option>
-              <option>Inactivo</option>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado</label>
+            <select className={inputCls} value={form.status} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value as User["status"] }))}>
+              <option value="active">Activo</option>
+              <option value="inactive">Inactivo</option>
             </select>
           </div>
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" onClick={() => setShowModal(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit">Crear usuario</Button>
+            <Button variant="secondary" onClick={() => { setShowModal(false); setEditingUser(null) }}>Cancelar</Button>
+            <Button type="submit">{editingUser ? "Guardar cambios" : "Crear usuario"}</Button>
           </div>
         </form>
       </Modal>
@@ -1610,37 +1996,53 @@ export function Users() {
 }
 
 // ===================== ROLES =====================
-const ALL_PERMS = [
-  "Ver proyectos",
-  "Crear proyectos",
-  "Editar proyectos",
-  "Eliminar proyectos",
-  "Ver tareas",
-  "Crear tareas",
-  "Asignar tareas",
-  "Editar tareas",
-  "Ver informes",
-  "Crear informes",
-  "Revisar informes",
-  "Aprobar informes",
-  "Gestionar documentos",
-  "Ver bitácoras",
-  "Crear bitácoras",
-  "Ver reuniones",
-  "Crear reuniones",
-  "Ver visitas",
-  "Crear visitas",
-  "Ver correos",
-  "Registrar correos",
-  "Gestionar usuarios",
-  "Gestionar roles",
-  "Configuración",
-]
-
-import { roles } from "@/features/system/data/mockData"
 export function Roles() {
+  const { state, update } = useData()
+  const access = useAccess()
+
   const [selected, setSelected] = useState<string | null>(null)
-  const role = roles.find((r) => r.id === selected)
+  const [showModal, setShowModal] = useState(false)
+  const [editingRole, setEditingRole] = useState<Role | null>(null)
+  const [form, setForm] = useState<{ name: string; description: string; perms: Record<string, boolean> }>({
+    name: "",
+    description: "",
+    perms: {},
+  })
+
+  const role = state.roles.find((r) => r.id === selected)
+  const canManage = access.hasPermission("ROLE_MANAGE")
+
+  function handleEdit() {
+    if (!editingRole || !form.name) return
+    const activePerms = Object.values(form.perms).filter(Boolean).length
+    update("roles", (prev) =>
+      prev.map((r) =>
+        r.id === editingRole.id
+          ? { ...r, name: form.name, description: form.description, permissions: activePerms, perms: { ...form.perms } }
+          : r
+      )
+    )
+    setEditingRole(null)
+    setForm({ name: "", description: "", perms: {} })
+    setShowModal(false)
+  }
+
+  function openEdit(r: Role) {
+    setEditingRole(r)
+    setForm({ name: r.name, description: r.description, perms: { ...r.perms } })
+    setShowModal(true)
+  }
+
+  function togglePermInline(roleId: string, permKey: string) {
+    update("roles", (prev) =>
+      prev.map((r) => {
+        if (r.id !== roleId) return r
+        const newPerms = { ...r.perms, [permKey]: !r.perms[permKey] }
+        const activePerms = Object.values(newPerms).filter(Boolean).length
+        return { ...r, perms: newPerms, permissions: activePerms }
+      })
+    )
+  }
 
   if (selected && role) {
     return (
@@ -1649,150 +2051,155 @@ export function Roles() {
           onClick={() => setSelected(null)}
           className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors"
         >
-          <svg
-            className="w-3.5 h-3.5"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M15 19l-7-7 7-7"
-            />
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
           Roles y permisos
         </button>
         <div className="bg-white rounded-xl border border-slate-100 p-6 mb-5">
           <div className="flex items-center justify-between mb-1">
             <h2 className="text-lg font-bold text-slate-800">{role.name}</h2>
-            <Button variant="secondary" size="sm">
-              Editar rol
-            </Button>
+            {canManage && (
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" onClick={() => openEdit(role)}>Editar nombre</Button>
+              </div>
+            )}
           </div>
           <p className="text-sm text-slate-500">{role.description}</p>
+          <p className="text-xs text-slate-400 mt-2">{role.permissions} permisos activos de {PERMISSIONS.length} totales</p>
+          <p className="text-[11px] text-slate-400 mt-1">Los roles del sistema son fijos: no se pueden crear ni eliminar, solo ajustar sus permisos.</p>
         </div>
         <div className="bg-white rounded-xl border border-slate-100 p-5">
-          <h3 className="font-semibold text-slate-700 mb-4 text-sm">
-            Matriz de permisos
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {ALL_PERMS.map((perm) => {
-              const granted = (role.perms as any)[perm] ?? false
-              return (
-                <div
-                  key={perm}
-                  className={`flex items-center justify-between px-4 py-2.5 rounded-lg border ${
-                    granted
-                      ? "bg-green-50 border-green-100"
-                      : "bg-slate-50 border-slate-100"
-                  }`}
-                >
-                  <span
-                    className={`text-sm ${
-                      granted ? "text-green-700" : "text-slate-400"
-                    }`}
-                  >
-                    {perm}
-                  </span>
-                  <div
-                    className={`w-5 h-5 rounded-full flex items-center justify-center ${
-                      granted ? "bg-green-500" : "bg-slate-200"
-                    }`}
-                  >
-                    {granted ? (
-                      <svg
-                        className="w-3 h-3 text-white"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-semibold text-slate-700 text-sm">Matriz de permisos</h3>
+            {canManage && (
+              <span className="text-xs text-slate-400">Haz clic para activar/desactivar</span>
+            )}
+          </div>
+          <div className="space-y-4">
+            {PERMISSION_CATEGORIES.map((cat) => (
+              <div key={cat}>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{cat}</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {PERMISSIONS.filter((p) => p.category === cat).map((perm) => {
+                    const granted = role.perms[perm.key] ?? false
+                    return (
+                      <button
+                        key={perm.key}
+                        type="button"
+                        disabled={!canManage}
+                        onClick={() => togglePermInline(role.id, perm.key)}
+                        className={`flex items-center justify-between px-4 py-2.5 rounded-lg border transition-colors ${
+                          granted ? "bg-green-50 border-green-100" : "bg-slate-50 border-slate-100"
+                        } ${canManage ? "cursor-pointer hover:ring-2 hover:ring-sky-200" : "cursor-default"}`}
                       >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={3}
-                          d="M5 13l4 4L19 7"
-                        />
-                      </svg>
-                    ) : (
-                      <svg
-                        className="w-3 h-3 text-slate-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={3}
-                          d="M6 18L18 6M6 6l12 12"
-                        />
-                      </svg>
-                    )}
-                  </div>
+                        <span className={`text-sm ${granted ? "text-green-700" : "text-slate-400"}`}>{perm.label}</span>
+                        <div className={`w-5 h-5 rounded-full flex items-center justify-center ${granted ? "bg-green-500" : "bg-slate-200"}`}>
+                          {granted ? (
+                            <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                            </svg>
+                          ) : (
+                            <svg className="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          )}
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
-              )
-            })}
+              </div>
+            ))}
           </div>
         </div>
+
+        <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title="Editar rol">
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); handleEdit() }}>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre del rol</label>
+              <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
+              <input className={inputCls} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} />
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="secondary" onClick={() => { setShowModal(false); setEditingRole(null) }}>Cancelar</Button>
+              <Button type="submit">Guardar cambios</Button>
+            </div>
+          </form>
+        </Modal>
       </div>
     )
   }
 
   return (
-    <PageShell title="Roles y permisos" action="Nuevo rol" onAction={() => {}}>
+    <PageShell title="Roles y permisos">
+      <p className="text-xs text-slate-400 -mt-2 mb-4">
+        Roles fijos del sistema. Cada rol define qué puede hacer cada usuario; los permisos se ajustan por rol.
+      </p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {roles.map((r) => (
+        {state.roles.map((r) => (
           <motion.div
             key={r.id}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            onClick={() => setSelected(r.id)}
             className="bg-white rounded-xl border border-slate-100 p-5 hover:shadow-md transition-shadow cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-lg mb-4">
-              🛡
+            <div onClick={() => setSelected(r.id)}>
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-lg mb-4">🛡</div>
+              <h3 className="font-semibold text-slate-800 mb-1">{r.name}</h3>
+              <p className="text-xs text-slate-400 mb-3">{r.description}</p>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500">{r.permissions} permisos activos</span>
+                <svg className="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </div>
             </div>
-            <h3 className="font-semibold text-slate-800 mb-1">{r.name}</h3>
-            <p className="text-xs text-slate-400 mb-3">{r.description}</p>
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-500">
-                {r.permissions} permisos activos
-              </span>
-              <svg
-                className="w-4 h-4 text-slate-300"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </div>
+            {canManage && (
+              <div className="flex gap-2 mt-3 pt-3 border-t border-slate-100">
+                <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>Editar</Button>
+              </div>
+            )}
           </motion.div>
         ))}
       </div>
+
+      <Modal isOpen={showModal} onClose={() => { setShowModal(false); setEditingRole(null) }} title="Editar rol">
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); handleEdit() }}>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Nombre del rol</label>
+            <input className={inputCls} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
+            <input className={inputCls} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={() => { setShowModal(false); setEditingRole(null) }}>Cancelar</Button>
+            <Button type="submit">Guardar cambios</Button>
+          </div>
+        </form>
+      </Modal>
     </PageShell>
   )
 }
 
 // ===================== WORKLOAD =====================
 export function Workload() {
-  const userTasks = users.slice(0, 4).map((u) => {
-    const assigned = tasks.filter((t) => t.assignee === u.id)
+  const { state } = useData()
+  const access = useAccess()
+
+  const userTasks = state.users.map((u) => {
+    const assigned = access.tasks.filter((t) => t.assignee === u.id)
     return {
       user: u,
       total: assigned.length,
-      pending: assigned.filter((t) => t.status === "pending").length,
-      inProgress: assigned.filter(
-        (t) => t.status === "in_progress" || t.status === "review",
-      ).length,
-      completed: assigned.filter((t) => t.status === "completed").length,
+      pending: assigned.filter((t) => t.status === "assigned" || t.status === "returned").length,
+      submitted: assigned.filter((t) => t.status === "submitted").length,
+      completed: assigned.filter((t) => t.status === "approved").length,
     }
   })
 
@@ -1834,7 +2241,7 @@ export function Workload() {
             <div className="grid grid-cols-3 gap-4 mb-4">
               {[
                 { label: "Pendiente", val: ut.pending, color: "#94A3B8" },
-                { label: "En progreso", val: ut.inProgress, color: "#0EA5E9" },
+                { label: "Por confirmar", val: ut.submitted, color: "#8B5CF6" },
                 { label: "Completadas", val: ut.completed, color: "#16A34A" },
               ].map((s) => (
                 <div
@@ -1881,63 +2288,58 @@ import {
   Pie,
   Cell,
 } from "recharts"
-import { tasks, reports as reportsList } from "@/features/system/data/mockData"
 
 export function Analytics() {
+  const { state } = useData()
+  const access = useAccess()
+
   const [compareProject, setCompareProject] = useState("all")
 
   const tasksByStatus = [
     {
       name: "Asignada",
-      value: tasks.filter((t) => t.status === "assigned").length,
+      value: state.tasks.filter((t) => t.status === "assigned").length,
       color: "#94A3B8",
     },
     {
-      name: "Activa",
-      value: tasks.filter((t) => t.status === "active_task").length,
-      color: "#6366F1",
-    },
-    {
-      name: "En progreso",
-      value: tasks.filter((t) => t.status === "in_progress").length,
-      color: "#0EA5E9",
-    },
-    {
-      name: "En revisión",
-      value: tasks.filter((t) => t.status === "review").length,
+      name: "Pendiente de confirmación",
+      value: state.tasks.filter((t) => t.status === "submitted").length,
       color: "#8B5CF6",
     },
     {
-      name: "Finalizada",
-      value: tasks.filter((t) => t.status === "finished").length,
+      name: "Devuelta",
+      value: state.tasks.filter((t) => t.status === "returned").length,
+      color: "#F59E0B",
+    },
+    {
+      name: "Aprobada",
+      value: state.tasks.filter((t) => t.status === "approved").length,
       color: "#16A34A",
     },
     {
       name: "Atrasada",
-      value: tasks.filter((t) => t.status === "overdue").length,
+      value: state.tasks.filter((t) => isOverdueTask(t)).length,
       color: "#DC2626",
     },
   ].filter((s) => s.value > 0)
 
-  const tasksByProject = projects.slice(0, 4).map((p) => ({
+  const tasksByProject = state.projects.slice(0, 4).map((p) => ({
     name: p.name.split(" ").slice(0, 2).join(" "),
-    total: tasks.filter((t) => t.project === p.id).length,
-    completadas: tasks.filter(
-      (t) =>
-        t.project === p.id &&
-        (t.status === "finished" || t.status === "completed"),
+    total: state.tasks.filter((t) => t.project === p.id).length,
+    completadas: state.tasks.filter(
+      (t) => t.project === p.id && t.status === "approved",
     ).length,
   }))
 
   // Meetings vs visits comparison by project
-  const comparisonData = projects
+  const comparisonData = state.projects
     .map((p) => ({
       id: p.id,
       name: p.name.split(" ").slice(0, 2).join(" "),
-      reuniones: meetings.filter(
+      reuniones: access.meetings.filter(
         (m) => m.type === "meeting" && m.project === p.id,
       ).length,
-      visitas: fieldVisits.filter((v) => v.project === p.id).length,
+      visitas: access.visits.filter((v) => v.project === p.id).length,
     }))
     .filter((d) => compareProject === "all" || d.id === compareProject)
 
@@ -2033,7 +2435,7 @@ export function Analytics() {
               className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600"
             >
               <option value="all">Todos los proyectos</option>
-              {projects.map((p) => (
+              {state.projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name.split(" ").slice(0, 3).join(" ")}
                 </option>
@@ -2120,7 +2522,7 @@ export function Analytics() {
             Progreso de proyectos
           </h3>
           <div className="space-y-4">
-            {projects
+            {state.projects
               .filter((p) => p.status !== "completed")
               .map((p) => (
                 <div key={p.id}>
@@ -2143,19 +2545,19 @@ export function Analytics() {
             {[
               {
                 label: "Reuniones programadas",
-                val: meetings.filter((m) => m.type === "meeting").length,
+                val: access.meetings.filter((m) => m.type === "meeting").length,
                 icon: "👥",
                 color: "bg-sky-50 text-sky-700",
               },
               {
                 label: "Visitas de campo",
-                val: fieldVisits.length,
+                val: access.visits.length,
                 icon: "🗺",
                 color: "bg-amber-50 text-amber-700",
               },
               {
                 label: "Informes en revisión",
-                val: reportsList.filter(
+                val: access.reports.filter(
                   (r) => r.status === "review" || r.status === "in_review",
                 ).length,
                 icon: "📋",
@@ -2163,8 +2565,8 @@ export function Analytics() {
               },
               {
                 label: "Tareas activas",
-                val: tasks.filter(
-                  (t) => t.status !== "finished" && t.status !== "completed",
+                val: access.tasks.filter(
+                  (t) => t.status !== "approved",
                 ).length,
                 icon: "⚡",
                 color: "bg-green-50 text-green-700",
@@ -2185,8 +2587,10 @@ export function Analytics() {
 
 // ===================== SETTINGS =====================
 export function Settings() {
+  const { user } = useAuth()
+  const { state, resetDemoData } = useData()
   const [activeTab, setActiveTab] = useState("Perfil")
-  const tabs = ["Perfil", "Preferencias", "Notificaciones"]
+  const tabs = ["Perfil", "Preferencias", "Notificaciones", "Datos demo"]
   return (
     <div className="p-6 max-w-3xl mx-auto">
       <h1 className="text-xl font-bold text-slate-800 mb-5">Configuración</h1>
@@ -2289,6 +2693,30 @@ export function Settings() {
           ))}
         </div>
       )}
+      {activeTab === "Datos demo" && (
+        <div className="bg-white rounded-xl border border-slate-100 p-6 space-y-4">
+          <h3 className="font-semibold text-slate-700 text-sm">Restablecer datos de demostración</h3>
+          <p className="text-sm text-slate-500">
+            Restaura todos los datos (usuarios, proyectos, tareas, reuniones, actas, accesos y notificaciones)
+            a su estado inicial de semilla. Los cambios realizados durante la sesión se perderán.
+          </p>
+          <div className="bg-amber-50 border border-amber-100 rounded-lg p-3 text-xs text-amber-700">
+            Usuario actual: {user?.name ?? "—"} · {state.projects.length} proyectos · {state.tasks.length} tareas · {state.meetings.length} reuniones
+          </div>
+          <div>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (window.confirm("¿Restablecer todos los datos demo? Esta acción no se puede deshacer.")) {
+                  resetDemoData()
+                }
+              }}
+            >
+              Restablecer datos demo
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -2302,8 +2730,8 @@ function PageShell({
   extra,
 }: {
   title: string
-  action: string
-  onAction: () => void
+  action?: string
+  onAction?: () => void
   children: React.ReactNode
   extra?: React.ReactNode
 }) {
@@ -2313,9 +2741,11 @@ function PageShell({
         <h1 className="text-xl font-bold text-slate-800">{title}</h1>
         <div className="flex items-center gap-3">
           {extra}
-          <Button size="sm" onClick={onAction}>
-            {action}
-          </Button>
+          {action && onAction && (
+            <Button size="sm" onClick={onAction}>
+              {action}
+            </Button>
+          )}
         </div>
       </div>
       {children}

@@ -1,65 +1,105 @@
+import type { ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { useAuth } from "@/features/system/context/AuthContext";
+import type { PermissionKey } from "@/features/system/data/types";
 
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
 }
 
-const sections = [
+interface NavItem {
+  id: string;
+  label: string;
+  icon: (props: { className?: string }) => ReactNode;
+  path: string;
+  permission?: PermissionKey;
+}
+
+interface NavSection {
+  label: string;
+  items: NavItem[];
+}
+
+// Menú del sistema: se deriva SOLO de los permisos del rol (y de la
+// participación, que se aplica dentro de cada página). Así el menú siempre
+// queda coherente con las acciones realmente disponibles.
+//   - Gerencia / Gerencia adm.: ven todo lo que su matriz de permisos habilita.
+//   - Especialista: proyectos, tareas propias, documentación y actividades.
+//   - Archivo: proyectos (lectura), documentación y actividades (sin tareas).
+const sections: NavSection[] = [
   {
     label: "PRINCIPAL",
     items: [
       { id: "dashboard", label: "Inicio", icon: HomeIcon, path: "/app/dashboard" },
-      { id: "projects", label: "Proyectos", icon: FolderIcon, path: "/app/projects" },
-      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks" },
-      { id: "calendar", label: "Calendario", icon: CalendarIcon, path: "/app/calendar" },
+      { id: "projects", label: "Proyectos", icon: FolderIcon, path: "/app/projects", permission: "PROJECT_VIEW" },
+      { id: "tasks", label: "Tareas", icon: CheckIcon, path: "/app/tasks", permission: "TASK_VIEW" },
+      { id: "calendar", label: "Calendario", icon: CalendarIcon, path: "/app/calendar", permission: "CALENDAR_VIEW" },
     ],
   },
   {
     label: "DOCUMENTACIÓN",
     items: [
-      { id: "reports", label: "Informes", icon: DocumentTextIcon, path: "/app/reports" },
-      { id: "logs", label: "Bitácoras", icon: BookIcon, path: "/app/logs" },
-      { id: "minutes", label: "Actas", icon: ClipboardIcon, path: "/app/minutes" },
-      { id: "emails", label: "Correos", icon: MailIcon, path: "/app/emails" },
-      { id: "files", label: "Archivos", icon: ArchiveIcon, path: "/app/files" },
+      { id: "reports", label: "Informes", icon: DocumentTextIcon, path: "/app/reports", permission: "REPORT_VIEW" },
+      { id: "logs", label: "Bitácoras", icon: BookIcon, path: "/app/logs", permission: "LOG_VIEW" },
+      { id: "minutes", label: "Actas", icon: ClipboardIcon, path: "/app/minutes", permission: "MINUTE_VIEW" },
+      { id: "emails", label: "Correos", icon: MailIcon, path: "/app/emails", permission: "EMAIL_VIEW" },
+      { id: "files", label: "Archivos", icon: ArchiveIcon, path: "/app/files", permission: "DOC_VIEW" },
     ],
   },
   {
     label: "ACTIVIDADES",
     items: [
-      { id: "meetings", label: "Reuniones", icon: UsersIcon, path: "/app/meetings" },
-      { id: "fieldvisits", label: "Visitas de campo", icon: MapPinIcon, path: "/app/fieldvisits" },
+      { id: "meetings", label: "Reuniones", icon: UsersIcon, path: "/app/meetings", permission: "MEETING_VIEW" },
+      { id: "fieldvisits", label: "Visitas de campo", icon: MapPinIcon, path: "/app/fieldvisits", permission: "VISIT_VIEW" },
+    ],
+  },
+  {
+    label: "ACCESOS",
+    items: [
+      { id: "accesses", label: "Accesos concedidos", icon: KeyIcon, path: "/app/accesses", permission: "ACCESS_GRANT" },
     ],
   },
   {
     label: "ANÁLISIS",
     items: [
-      { id: "workload", label: "Carga de trabajo", icon: ChartBarIcon, path: "/app/workload" },
-      { id: "analytics", label: "Reportes", icon: ChartPieIcon, path: "/app/analytics" },
+      { id: "workload", label: "Carga de trabajo", icon: ChartBarIcon, path: "/app/workload", permission: "ANALYTICS_VIEW" },
+      { id: "analytics", label: "Reportes", icon: ChartPieIcon, path: "/app/analytics", permission: "ANALYTICS_VIEW" },
     ],
   },
   {
     label: "ADMINISTRACIÓN",
     items: [
-      { id: "users", label: "Usuarios", icon: UserIcon, path: "/app/users" },
-      { id: "roles", label: "Roles y permisos", icon: ShieldIcon, path: "/app/roles" },
-      { id: "settings", label: "Configuración", icon: CogIcon, path: "/app/settings" },
+      { id: "users", label: "Usuarios", icon: UserIcon, path: "/app/users", permission: "USER_MANAGE" },
+      { id: "roles", label: "Roles y permisos", icon: ShieldIcon, path: "/app/roles", permission: "ROLE_MANAGE" },
+      { id: "settings", label: "Configuración", icon: CogIcon, path: "/app/settings", permission: "SETTINGS" },
     ],
   },
 ];
 
-const sidebarPageMap: Record<string, string> = {
-  "/app/project-detail": "projects",
-};
+function KeyIcon({ className }: { className?: string }) {
+  return <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-11.546 3.054A4 4 0 1112 12H8" /></svg>;
+}
 
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { hasPermission } = useAuth();
 
   const currentPath = location.pathname;
-  const activeId = sidebarPageMap[currentPath] || currentPath.replace("/app/", "") || "dashboard";
+  const activeId = currentPath.replace("/app/", "").split("/")[0] || "dashboard";
+
+  // El menú se filtra solo por permisos: si el rol no tiene el permiso del
+  // item, no ve la entrada. La participación se aplica dentro de cada página.
+  const visibleSections = sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) => !item.permission || hasPermission(item.permission)
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <motion.aside
@@ -99,7 +139,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-4 space-y-5 scrollbar-hide">
-        {sections.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.label}>
             <AnimatePresence>
               {!collapsed && (

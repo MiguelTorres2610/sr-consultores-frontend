@@ -1,4 +1,4 @@
-import { users } from "@/features/system/data/mockData";
+import { useData } from "@/features/system/context/DataContext";
 
 interface AvatarProps {
   userId: string;
@@ -14,7 +14,8 @@ const sizes = {
 };
 
 export default function Avatar({ userId, size = "md", showName = false }: AvatarProps) {
-  const user = users.find((u) => u.id === userId);
+  const { state } = useData();
+  const user = state.users.find((u) => u.id === userId);
   if (!user) return null;
   return (
     <div className="flex items-center gap-2">
@@ -30,10 +31,11 @@ export default function Avatar({ userId, size = "md", showName = false }: Avatar
 }
 
 export function AvatarGroup({ userIds }: { userIds: string[] }) {
+  const { state } = useData();
   return (
     <div className="flex -space-x-1.5">
       {userIds.slice(0, 3).map((id) => {
-        const user = users.find((u) => u.id === id);
+        const user = state.users.find((u) => u.id === id);
         if (!user) return null;
         return (
           <div
