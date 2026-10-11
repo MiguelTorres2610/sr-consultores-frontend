@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import Badge from "@/features/system/components/ui/Badge";
@@ -291,6 +291,9 @@ function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const tp = calcTimeProgress(task.startDate, task.dueDate, task.status === "approved");
   const overdue = isOverdueTask(task);
+  const submissions = [...(task.submissions ?? [])].sort((a, b) => a.version - b.version);
+  const latestSubmission = submissions[submissions.length - 1];
+  const linkedReport = state.reports.find((r) => r.taskId === task.id);
 
   const canUpdate = access.canUpdateTask(task);
   const canSubmit = access.canSubmitTask(task);
@@ -383,6 +386,10 @@ function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
     .filter((e) => e.type === "returned")
     .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
 
+  // Posición en el flujo: Asignada (0) → Pendiente de confirmación (1) → Aprobada (2)
+  const flowIndex =
+    task.status === "approved" ? 2 : task.status === "submitted" || task.status === "returned" ? 1 : 0;
+
   return (
     <div className="p-6 max-w-4xl mx-auto">
       <button
@@ -395,35 +402,183 @@ function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
         Volver a tareas
       </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-5">
-          {/* Encabezado */}
-          <div className="bg-white rounded-xl border border-slate-100 p-6">
-            <div className="flex items-start justify-between mb-2">
-              <h1 className="text-lg font-bold text-slate-800">{task.title}</h1>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Badge status={task.status} />
-                {overdue && <Badge status="overdue" />}
-              </div>
+      {/* Encabezado enriquecido: contexto + stepper del flujo */}
+      <div className="bg-white rounded-xl border border-slate-100 p-6 mb-5">
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <h1 className="text-lg font-bold text-slate-800">{task.title}</h1>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {latestSubmission && (
+              <span className="text-[11px] font-medium text-sky-700 bg-sky-50 border border-sky-100 rounded-full px-2 py-0.5">
+                Entrega v{latestSubmission.version}
+              </span>
+            )}
+            <Badge status={task.status} />
+            {overdue && <Badge status="overdue" />}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 mb-5">
+          {project && (
+            <button
+              onClick={() => navigate(`/app/projects/${project.id}`)}
+              className="flex items-center gap-1.5 text-sky-600 hover:text-sky-700 hover:underline font-medium"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+              </svg>
+              {project.name}
+            </button>
+          )}
+          <span className="flex items-center gap-1.5">
+            <Avatar userId={task.assignee} size="xs" />
+            {access.userName(task.assignee)}
+          </span>
+          <Badge status={task.priority} size="sm" />
+          <span className="text-slate-400">{task.startDate} → {task.dueDate}</span>
+        </div>
+
+        {/* Stepper: Asignada → Pendiente de confirmación → Aprobada */}
+        <div className="flex items-center flex-wrap gap-y-2 mb-5">
+          {["Asignada", "Pendiente de confirmación", "Aprobada"].map((label, i) => {
+            const isDone = i < flowIndex;
+            const isCurrent = i === flowIndex;
+            const isReturned = isCurrent && task.status === "returned";
+            return (
+              <Fragment key={label}>
+                {i > 0 && (
+                  <div className={`h-px w-8 sm:w-12 mx-2 ${i <= flowIndex ? "bg-sky-400" : "bg-slate-200"}`} />
+                )}
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                      isDone
+                        ? "bg-sky-500 text-white"
+                        : isReturned
+                          ? "bg-amber-500 text-white ring-4 ring-amber-100"
+                          : isCurrent
+                            ? "bg-sky-600 text-white ring-4 ring-sky-100"
+                            : "bg-slate-100 text-slate-400"
+                    }`}
+                  >
+                    {isDone ? "✓" : i + 1}
+                  </div>
+                  <span
+                    className={`text-xs font-medium ${
+                      isReturned
+                        ? "text-amber-700"
+                        : isDone || isCurrent
+                          ? "text-slate-700"
+                          : "text-slate-400"
+                    }`}
+                  >
+                    {isReturned ? "Devuelta para corrección" : label}
+                  </span>
+                </div>
+              </Fragment>
+            );
+          })}
+        </div>
+
+        <p className="text-sm text-slate-600 leading-relaxed">{task.description}</p>
+      </div>
+
+      {/* Devuelta → observaciones destacadas para la corrección */}
+      {task.status === "returned" && lastReturn && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 mb-5">
+          <p className="text-xs font-semibold text-amber-800 uppercase tracking-wide mb-2">
+            ↩ Devuelta para corrección — observaciones
+          </p>
+          <p className="text-sm text-amber-900 leading-relaxed">
+            {lastReturn.text || "Revisa las observaciones del responsable en la conversación."}
+          </p>
+          <p className="text-[11px] text-amber-700 mt-2">
+            Corrige el trabajo y vuelve a entregar para revisión.
+          </p>
+        </div>
+      )}
+
+      {/* Revisor → panel de acción prominente, justo bajo el encabezado */}
+      {showActions && canReview && (
+        <div className="bg-gradient-to-r from-emerald-50 to-green-50 border border-emerald-200 rounded-xl p-5 mb-5">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <p className="text-xs font-semibold text-emerald-800 uppercase tracking-wide">
+                Revisión del trabajo entregado
+              </p>
+              <p className="text-sm text-emerald-900/80 mt-1">
+                Revisa los archivos de {access.userName(task.assignee) || "el asignado"} y aprueba o devuelve con observaciones.
+              </p>
             </div>
-            <p className="text-sm text-slate-500 mb-4">{STATUS_LABELS[task.status]}</p>
-            <p className="text-sm text-slate-600 leading-relaxed">{task.description}</p>
+            {!returnMode && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => setReturnMode(true)}
+                  className="px-4 py-2 text-sm font-medium rounded-lg bg-white text-amber-700 border border-amber-300 hover:bg-amber-50 transition-colors"
+                >
+                  ↩ Devolver
+                </button>
+                <button
+                  onClick={approve}
+                  className="px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                >
+                  ✓ Aprobar
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Observaciones de la última devolución (destacadas para la corrección) */}
-          {task.status === "returned" && lastReturn && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-5">
-              <p className="text-xs font-semibold text-amber-800 uppercase tracking-wide mb-2">
-                ↩ Devuelta para corrección — observaciones
-              </p>
-              <p className="text-sm text-amber-900 leading-relaxed">
-                {lastReturn.text || "Revisa las observaciones del responsable en la conversación."}
-              </p>
-              <p className="text-[11px] text-amber-700 mt-2">
-                Corrige el trabajo y vuelve a entregar para revisión.
-              </p>
+          {returnMode && (
+            <div className="mt-4 p-4 bg-white/70 border border-amber-200 rounded-xl space-y-2">
+              <label className="block text-xs font-medium text-amber-800">
+                Observaciones para la corrección (opcional)
+              </label>
+              <textarea
+                rows={3}
+                value={returnNote}
+                onChange={(e) => setReturnNote(e.target.value)}
+                placeholder="Indica qué debe corregir o completar el asignado..."
+                className="w-full px-3 py-2 text-sm border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={confirmReturn}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors"
+                >
+                  Confirmar devolución
+                </button>
+                <button
+                  onClick={() => { setReturnMode(false); setReturnNote(""); }}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-500 hover:bg-slate-100 transition-colors"
+                >
+                  Cancelar
+                </button>
+              </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Aprobada → nota compacta con salto al informe */}
+      {task.status === "approved" && (
+        <div className="bg-emerald-50 border border-emerald-100 rounded-xl px-5 py-3.5 mb-5 flex items-center gap-3">
+          <span className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-sm font-bold shrink-0">
+            ✓
+          </span>
+          <div>
+            <p className="text-sm font-medium text-emerald-800">
+              Tarea aprobada y cerrada{task.updatedAt ? ` el ${task.updatedAt}` : ""}.
+            </p>
+            {linkedReport && (
+              <p className="text-xs text-emerald-700/80 mt-0.5">
+                El informe formal v{linkedReport.version} quedó registrado en la página de Informes.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-5">
 
           {/* Entrega del trabajo: archivos adjuntos + botón de entrega */}
           <div className="bg-white rounded-xl border border-slate-100 p-6">
@@ -459,7 +614,7 @@ function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
               </label>
             )}
 
-            {(task.attachments?.length ?? 0) > 0 && (
+            {(task.attachments?.length ?? 0) > 0 && (workEditable || submissions.length === 0) && (
               <ul className="space-y-1.5 mb-4">
                 {task.attachments.map((a) => (
                   <li key={a.id} className="flex items-center gap-2 text-sm text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
@@ -491,7 +646,9 @@ function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
             {workEditable && canSubmit && (
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
                 <p className="text-[11px] text-slate-400">
-                  Al entregar, el responsable será notificado para revisar y aprobar o devolver.
+                  {submissions.length > 0
+                    ? "Al entregar, se registrará una nueva versión de tu trabajo."
+                    : "Al entregar, el responsable será notificado para revisar y aprobar o devolver."}
                 </p>
                 <button
                   onClick={submitWork}
@@ -502,69 +659,73 @@ function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
                 </button>
               </div>
             )}
-          </div>
 
-          {/* Acciones del revisor (aprobar / devolver) — solo cuando está pendiente de confirmación */}
-          {showActions && canReview && (
-            <div className="bg-white rounded-xl border border-slate-100 p-5">
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Revisión del trabajo</p>
-                <p className="text-[11px] text-slate-400">Como responsable</p>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={approve}
-                  className="px-4 py-2 text-sm font-medium rounded-lg bg-green-600 text-white hover:bg-green-700 transition-colors"
-                >
-                  ✓ Aprobar
-                </button>
-                {!returnMode && (
-                  <button
-                    onClick={() => setReturnMode(true)}
-                    className="px-4 py-2 text-sm font-medium rounded-lg bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors"
-                  >
-                    ↩ Devolver con observaciones
-                  </button>
-                )}
-              </div>
-
-              {returnMode && (
-                <div className="mt-4 p-4 bg-amber-50/60 border border-amber-100 rounded-xl space-y-2">
-                  <label className="block text-xs font-medium text-amber-800">
-                    Observaciones para la corrección (opcional)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={returnNote}
-                    onChange={(e) => setReturnNote(e.target.value)}
-                    placeholder="Indica qué debe corregir o completar el asignado..."
-                    className="w-full px-3 py-2 text-sm border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400/40"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      onClick={confirmReturn}
-                      className="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors"
-                    >
-                      Confirmar devolución
-                    </button>
-                    <button
-                      onClick={() => { setReturnMode(false); setReturnNote(""); }}
-                      className="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-500 hover:bg-slate-100 transition-colors"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
+            {submissions.length > 0 && (
+              <div className={`${workEditable || (task.attachments?.length ?? 0) > 0 ? "mt-5 pt-5 border-t border-slate-100" : ""}`}>
+                <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-4 flex items-center gap-1.5">
+                  <svg className="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  Historial de entregas ({submissions.length})
+                </h3>
+                <div>
+                  {[...submissions].reverse().map((s, i, arr) => {
+                    const isLatest = s.version === latestSubmission?.version;
+                    const chip =
+                      isLatest && task.status === "submitted"
+                        ? { text: "En revisión", cls: "bg-sky-50 text-sky-700 border-sky-100" }
+                        : isLatest && task.status === "approved"
+                          ? { text: "Aprobada", cls: "bg-emerald-50 text-emerald-700 border-emerald-100" }
+                          : isLatest && task.status === "returned"
+                            ? { text: "Devuelta", cls: "bg-amber-50 text-amber-700 border-amber-100" }
+                            : null;
+                    return (
+                      <div key={s.id} className="relative pb-5 last:pb-0">
+                        {i < arr.length - 1 && (
+                          <div className="absolute left-[13px] top-8 bottom-0 w-px bg-slate-200" />
+                        )}
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 z-10 ring-4 ring-white ${
+                              isLatest ? "bg-sky-600 text-white" : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            v{s.version}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-semibold text-slate-700">Entrega v{s.version}</span>
+                              {chip && (
+                                <span className={`text-[10px] font-medium border rounded-full px-2 py-0.5 ${chip.cls}`}>
+                                  {chip.text}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              {s.date} · {access.userName(s.submittedBy) || s.submittedBy}
+                            </p>
+                            {s.attachments.length > 0 ? (
+                              <ul className="mt-1.5 space-y-1">
+                                {s.attachments.map((a) => (
+                                  <li key={a.id} className="flex items-center gap-2 text-sm text-slate-600">
+                                    <span className="text-[10px] font-bold text-sky-600 bg-sky-50 rounded px-1.5 py-0.5 shrink-0">{a.type}</span>
+                                    <span className="truncate">{a.name}</span>
+                                    <span className="text-[11px] text-slate-400 shrink-0">{a.size}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="text-xs text-slate-400 mt-1">Sin archivos en esta entrega.</p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-          )}
-
-          {task.status === "approved" && (
-            <div className="bg-green-50 border border-green-100 rounded-xl px-5 py-4 text-sm text-green-700">
-              Tarea aprobada y cerrada{task.updatedAt ? ` el ${task.updatedAt}` : ""}.
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           {/* Conversación (hilo de comentarios) */}
           <div className="bg-white rounded-xl border border-slate-100 p-6">
@@ -703,6 +864,21 @@ function TaskDetail({ task, onBack }: { task: Task; onBack: () => void }) {
             <p className="text-lg font-bold" style={{ color: tp.color }}>{tp.label}</p>
             <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "approved"} size="sm" />
           </div>
+
+          {linkedReport && (
+            <div className="bg-white rounded-xl border border-slate-100 p-5">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Informe formal</p>
+              <p className="text-sm font-medium text-slate-700 mb-2">{linkedReport.title}</p>
+              <div className="flex items-center gap-2 mb-3">
+                <span className="font-mono text-xs font-semibold text-slate-600">v{linkedReport.version}</span>
+                <Badge status={linkedReport.status} size="sm" />
+                <Badge status={linkedReport.reviewStatus} size="sm" />
+              </div>
+              <Button size="sm" variant="secondary" onClick={() => navigate("/app/reports")}>
+                Ver informe →
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </div>

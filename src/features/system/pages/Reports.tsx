@@ -8,7 +8,7 @@ import RestrictedNotice from "@/features/system/components/access/RestrictedNoti
 import { useData } from "@/features/system/context/DataContext";
 import { useAccess } from "@/features/system/security/useAccess";
 import { newId } from "@/features/system/services/repository";
-import type { Report } from "@/features/system/data/types";
+import type { Report, ReportVersion } from "@/features/system/data/types";
 
 const thCls = "px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider";
 const tdCls = "px-4 py-3 text-sm text-slate-700";
@@ -23,6 +23,7 @@ export default function Reports() {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [viewVersion, setViewVersion] = useState<ReportVersion | null>(null);
 
   const [newTitle, setNewTitle] = useState("");
   const [newProject, setNewProject] = useState("");
@@ -131,7 +132,7 @@ export default function Reports() {
                     <p className="text-xs text-slate-600 mb-1">{v.notes}</p>
                     <p className="text-[10px] text-slate-400">{access.userName(v.author)}</p>
                   </div>
-                  <Button variant="secondary" size="sm">Ver versión</Button>
+                  <Button variant="secondary" size="sm" onClick={() => setViewVersion(v)}>Ver versión</Button>
                 </motion.div>
               ))}
               {rVersions.length === 0 && <p className="text-xs text-slate-400">Versión inicial v1.0.</p>}
@@ -154,6 +155,43 @@ export default function Reports() {
             </div>
           </div>
         </div>
+
+        <Modal isOpen={!!viewVersion} onClose={() => setViewVersion(null)} title={`Versión v${viewVersion?.version ?? ""}`}>
+          {viewVersion && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <Badge status={viewVersion.status} size="sm" />
+                <span className="text-xs text-slate-400">{viewVersion.date}</span>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Notas</p>
+                <p className="text-sm text-slate-600 leading-relaxed">{viewVersion.notes}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Elaborado por</p>
+                <Avatar userId={viewVersion.author} size="sm" showName />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+                  Archivos de la versión ({viewVersion.files?.length ?? 0})
+                </p>
+                {(viewVersion.files?.length ?? 0) > 0 ? (
+                  <ul className="space-y-1.5">
+                    {viewVersion.files!.map((f) => (
+                      <li key={f.id} className="flex items-center gap-2 text-sm text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
+                        <span className="text-[10px] font-bold text-sky-600 bg-sky-50 rounded px-1.5 py-0.5 shrink-0">{f.type}</span>
+                        <span className="truncate flex-1">{f.name}</span>
+                        <span className="text-[11px] text-slate-400 shrink-0">{f.size}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-400">Esta versión no tiene archivos registrados.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </Modal>
       </div>
     );
   }

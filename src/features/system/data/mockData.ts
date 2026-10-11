@@ -7,6 +7,7 @@
 import type {
   User, Role, Project, Task, Meeting, FieldVisit, Report, ReportVersion,
   ReportReview, LogEntry, Minute, DocumentItem, Email, ActivityItem, TaskEvent,
+  TaskSubmission,
 } from "@/features/system/data/types";
 import { PERMISSIONS } from "@/features/system/security/permissions";
 
@@ -61,7 +62,7 @@ const especialistaPerms = permsOf([
 ]);
 
 const archivoPerms = permsOf([
-  "PROJECT_VIEW", "PROJECT_VIEW_ALL",
+  "PROJECT_VIEW", "PROJECT_VIEW_ALL", "TASK_VIEW",
   "REPORT_VIEW",
   "DOC_VIEW", "DOC_MANAGE", "LOG_VIEW", "LOG_CREATE", "MINUTE_VIEW", "MINUTE_CREATE",
   "MEETING_VIEW", "VISIT_VIEW", "CALENDAR_VIEW",
@@ -160,11 +161,15 @@ export const projects: Project[] = [
 //   assigned → submitted → approved | returned
 //
 //   Cada tarea tiene además:
-//   - attachments: archivos de la entrega del trabajo (el especialista
-//     sube su documento aquí)
+//   - attachments: archivos de la entrega actual (borrador de trabajo)
+//   - submissions: entregas versionadas (Entrega v1, v2…) con snapshot
+//     de archivos en el momento de entregar
 //   - history: historial real de cambios
+//
+//   Al aprobar una entrega se registra automáticamente un INFORME
+//   formal (ver más abajo) con su propia copia de los archivos.
 // ------------------------------------------------------------
-type TaskSeed = Omit<Task, "attachments" | "history">;
+type TaskSeed = Omit<Task, "attachments" | "history" | "submissions">;
 
 const tasksSeed: TaskSeed[] = [
   {
@@ -332,7 +337,7 @@ const tasksSeed: TaskSeed[] = [
 ];
 
 // ------------------------------------------------------------
-// Completar cada tarea con el "Trabajo" (estilo Classroom) y su historial.
+// Completar cada tarea con sus entregas, archivos e historial.
 // El historial se deriva de los datos semilla para que la demo muestre
 // un recorrido realista de cambios.
 // ------------------------------------------------------------
@@ -340,7 +345,7 @@ function historyEvent(taskId: string, e: Omit<TaskEvent, "id" | "taskId">): Task
   return { id: `${taskId}-h${Math.random().toString(36).slice(2, 8)}`, taskId, ...e };
 }
 
-function seedWork(task: TaskSeed): Pick<Task, "attachments" | "history"> {
+function seedWork(task: TaskSeed): Pick<Task, "attachments" | "history" | "submissions"> {
   const history: TaskEvent[] = [];
   if (task.createdBy) {
     history.push(historyEvent(task.id, {
@@ -371,44 +376,88 @@ function seedWork(task: TaskSeed): Pick<Task, "attachments" | "history"> {
   }
 
   // Archivo de ejemplo en la entrega para tareas entregadas/aprobadas/devueltas.
-  const attachments =
-    task.status === "submitted" || task.status === "approved" || task.status === "returned"
-      ? [{
-          id: `${task.id}-att1`,
-          name: `Informe_${task.title.replace(/\s+/g, "_").slice(0, 24)}.pdf`,
-          type: "PDF",
-          size: "1.2 MB",
-          addedBy: task.assignee,
-          date: task.updatedAt ?? task.dueDate,
-        }]
-      : [];
+  const hasDelivery =
+    task.status === "submitted" || task.status === "approved" || task.status === "returned";
+  const attachments = hasDelivery
+    ? [{
+        id: `${task.id}-att1`,
+        name: `Informe_${task.title.replace(/\s+/g, "_").slice(0, 24)}.pdf`,
+        type: "PDF",
+        size: "1.2 MB",
+        addedBy: task.assignee,
+        date: task.updatedAt ?? task.dueDate,
+      }]
+    : [];
 
-  return { attachments, history };
+  // Entrega v1: snapshot de los archivos al momento de entregar.
+  const submissions: TaskSubmission[] = hasDelivery
+    ? [{
+        id: `${task.id}-sub1`,
+        taskId: task.id,
+        version: 1,
+        date: task.updatedAt ?? task.dueDate,
+        submittedBy: task.assignee,
+        attachments: attachments.map((a) => ({ ...a })),
+      }]
+    : [];
+
+  return { attachments, history, submissions };
 }
 
 export const tasks: Task[] = tasksSeed.map((t) => ({ ...t, ...seedWork(t) }));
 
 // ------------------------------------------------------------
-// INFORMES
+// INFORMES FORMALES — se generan desde las tareas CON ENTREGA.
+// Cada entrega deja una versión del informe (v1.0, v2.0…) con su
+// propia copia de los archivos; al aprobar, el informe se sella
+// como "Aprobado" y las devoluciones quedan como revisiones.
 // ------------------------------------------------------------
-export const reports: Report[] = [
-  { id: "r1", title: "Informe de Avance Septiembre 2026", project: "p1", responsible: "u1", status: "review", version: "2.1", updatedAt: "2026-09-08", reviewStatus: "pending" },
-  { id: "r2", title: "Informe Técnico de Suelos", project: "p2", responsible: "u1", status: "approved", version: "1.0", updatedAt: "2026-09-05", reviewStatus: "approved" },
-  { id: "r3", title: "Informe de Supervisión Q3", project: "p3", responsible: "u1", status: "draft", version: "1.2", updatedAt: "2026-09-09", reviewStatus: "pending" },
-  { id: "r4", title: "Informe Final de Auditoría", project: "p4", responsible: "u1", status: "review", version: "1.0", updatedAt: "2026-09-07", reviewStatus: "in_review" },
-];
+const deliveredTasks = tasks.filter((t) => (t.submissions?.length ?? 0) > 0);
 
-export const reportVersions: ReportVersion[] = [
-  { id: "rv1", reportId: "r1", version: "1.0", date: "2026-08-01", author: "u1", status: "superseded", notes: "Versión inicial" },
-  { id: "rv2", reportId: "r1", version: "1.1", date: "2026-08-15", author: "u1", status: "superseded", notes: "Correcciones menores de formato" },
-  { id: "rv3", reportId: "r1", version: "2.0", date: "2026-09-01", author: "u1", status: "superseded", notes: "Revisión completa con nuevos datos de avance" },
-  { id: "rv4", reportId: "r1", version: "2.1", date: "2026-09-08", author: "u1", status: "current", notes: "Incorporación de observaciones del revisor" },
-];
+export const reports: Report[] = deliveredTasks.map((t) => ({
+  id: `rep-${t.id}`,
+  title: t.title,
+  project: t.project,
+  responsible: t.assignee,
+  status: t.status === "approved" ? "approved" : "review",
+  version: "1.0",
+  updatedAt: t.updatedAt ?? t.dueDate,
+  reviewStatus: t.status === "approved" ? "approved" : "pending",
+  taskId: t.id,
+}));
 
-export const reportReviews: ReportReview[] = [
-  { id: "rr1", reportId: "r1", date: "2026-08-20", reviewer: "u1", observations: "Se requiere incorporar fotografías del avance en sector B y actualizar tabla de progreso.", status: "addressed" },
-  { id: "rr2", reportId: "r1", date: "2026-09-05", reviewer: "u1", observations: "Falta incluir el cronograma actualizado de actividades pendientes para octubre.", status: "pending" },
-];
+export const reportVersions: ReportVersion[] = reports.map((r) => {
+  const task = tasks.find((t) => t.id === r.taskId);
+  const files = (task?.submissions?.[task.submissions.length - 1]?.attachments ?? task?.attachments ?? [])
+    .map((a) => ({ ...a }));
+  const approved = r.status === "approved";
+  return {
+    id: `rv-${r.id}`,
+    reportId: r.id,
+    version: r.version,
+    date: r.updatedAt,
+    author: task?.assignee ?? r.responsible,
+    status: "current",
+    notes: approved ? "Entrega aprobada" : "Entrega enviada a revisión",
+    files,
+  };
+});
+
+export const reportReviews: ReportReview[] = reports.flatMap((r) => {
+  const task = tasks.find((t) => t.id === r.taskId);
+  if (!task || task.status !== "returned") return [];
+  const returnNote = [...task.comments].reverse().find((c) => c.userId === task.createdBy);
+  return [
+    {
+      id: `rr-${r.id}`,
+      reportId: r.id,
+      date: task.updatedAt ?? task.dueDate,
+      reviewer: task.createdBy ?? task.assignee,
+      observations: returnNote?.text ?? "Devuelta para corrección",
+      status: "pending" as const,
+    },
+  ];
+});
 
 // ------------------------------------------------------------
 // REUNIONES Y VISITAS (registradas como type "visit" en el calendario)

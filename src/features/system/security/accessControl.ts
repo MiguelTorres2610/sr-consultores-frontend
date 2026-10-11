@@ -213,7 +213,8 @@ export function reportsForUser(state: DataState, userId: string | null | undefin
  * Tareas visibles:
  *  - Gerencia / Gerencia adm. (PROJECT_VIEW_ALL): todas.
  *  - Especialista: solo sus tareas asignadas (o las de proyectos que gestione).
- *  - Archivo: no ve tareas (no tiene TASK_VIEW; la ruta queda protegida).
+ *  - Archivo: todas en solo lectura (TASK_VIEW + PROJECT_VIEW_ALL); no puede
+ *    editar ni crear tareas, solo consultar la información de los especialistas.
  */
 export function tasksForUser(state: DataState, userId: string | null | undefined): Task[] {
   if (!userId) return [];

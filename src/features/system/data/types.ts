@@ -99,11 +99,24 @@ export interface Task {
   comments: TaskComment[];
   /** Archivos adjuntados en la entrega del trabajo. */
   attachments: TaskAttachment[];
+  /** Historial de entregas versionadas (Entrega v1, v2…). */
+  submissions?: TaskSubmission[];
   /** Historial real de cambios (secciones de la conversación Classroom). */
   history: TaskEvent[];
   createdBy?: string;
   updatedBy?: string;
   updatedAt?: string;
+}
+
+/** Snapshot de una entrega del especialista (se crea al pulsar "Entregar trabajo"). */
+export interface TaskSubmission {
+  id: string;
+  taskId: string;
+  version: number;
+  date: string;
+  submittedBy: string;
+  note?: string;
+  attachments: TaskAttachment[];
 }
 
 export interface Meeting {
@@ -139,6 +152,8 @@ export interface Report {
   version: string;
   updatedAt: string;
   reviewStatus: string;
+  /** Tarea que originó este informe formal (se crea al aprobar una entrega). */
+  taskId?: string;
 }
 
 export interface ReportVersion {
@@ -149,6 +164,8 @@ export interface ReportVersion {
   author: string;
   status: string;
   notes: string;
+  /** Copia propia de los archivos de la entrega aprobada. */
+  files?: TaskAttachment[];
 }
 
 export interface ReportReview {

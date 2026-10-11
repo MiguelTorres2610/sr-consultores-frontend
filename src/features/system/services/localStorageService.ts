@@ -52,4 +52,4 @@ export const STORAGE_KEYS = {
   seedVersion: "seed_version",
 } as const;
 
-export const SEED_VERSION = "tasks-files-1.0";
+export const SEED_VERSION = "task-versions-1.1";

@@ -10,7 +10,8 @@ import {
 } from "react";
 import type {
   AppNotification, AccessGrant, CollectionKey, DataState, Meeting, Minute, Project,
-  Task, TaskAttachment, TaskEvent, User,
+  Report, ReportReview, ReportVersion, Task, TaskAttachment, TaskEvent,
+  TaskSubmission, User,
 } from "@/features/system/data/types";
 import { loadAll, newId, persistAll } from "@/features/system/services/repository";
 
@@ -132,21 +133,83 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
 
       // Transiciones del flujo Classroom
+      const nextTask: Task = { ...task, history };
+      let reports = prev.reports;
+      let reportVersions = prev.reportVersions;
+      let reportReviews = prev.reportReviews;
+
       if (existing && existing.status !== task.status) {
         const project = prev.projects.find((p) => p.id === task.project);
         history.push({
           id: newId("h"), taskId: task.id, userId: actor, type: "status_changed",
           from: existing.status, to: task.status, date: now,
         });
-        if (task.status === "returned") {
-          // La última observación del revisor queda como evento de devolución
-          const lastNote = [...task.comments].reverse().find((c) => c.userId === actor);
-          history.push({
-            id: newId("h"), taskId: task.id, userId: actor, type: "returned",
-            text: lastNote?.text ?? "Devuelta para corrección", date: now,
-          });
-        }
+
+        // Entregar → snapshot de la entrega (Entrega vN con sus archivos)
+        // y versión del informe formal (el informe refleja cada entrega)
         if (task.status === "submitted") {
+          const subs = task.submissions ?? [];
+          const submission: TaskSubmission = {
+            id: newId("sub"),
+            taskId: task.id,
+            version: (subs[subs.length - 1]?.version ?? 0) + 1,
+            date: now,
+            submittedBy: task.assignee || actor,
+            attachments: (task.attachments ?? []).map((a) => ({ ...a })),
+          };
+          nextTask.submissions = [...subs, submission];
+
+          const today = now.slice(0, 10);
+          const files = submission.attachments.map((a) => ({ ...a }));
+          const linkedReport = prev.reports.find((r) => r.taskId === task.id);
+
+          if (!linkedReport) {
+            // Primera entrega → informe v1.0 "En revisión"
+            const repId = newId("rep");
+            reports = [
+              {
+                id: repId,
+                title: task.title,
+                project: task.project,
+                responsible: task.assignee,
+                status: "review",
+                version: "1.0",
+                updatedAt: today,
+                reviewStatus: "pending",
+                taskId: task.id,
+              },
+              ...prev.reports,
+            ];
+            reportVersions = [
+              {
+                id: newId("rv"), reportId: repId, version: "1.0", date: today,
+                author: task.assignee || actor, status: "current",
+                notes: "Entrega enviada a revisión", files,
+              },
+              ...prev.reportVersions,
+            ];
+          } else {
+            // Nueva entrega → v2.0, v3.0… (la anterior queda "Reemplazada")
+            const nextVer = (Math.floor(parseFloat(linkedReport.version)) + 1).toFixed(1);
+            reports = prev.reports.map((r) =>
+              r.id === linkedReport.id
+                ? { ...r, version: nextVer, updatedAt: today, status: "review", reviewStatus: "pending" }
+                : r
+            );
+            reportVersions = [
+              {
+                id: newId("rv"), reportId: linkedReport.id, version: nextVer, date: today,
+                author: task.assignee || actor, status: "current",
+                notes: "Entrega enviada a revisión", files,
+              },
+              ...prev.reportVersions.map((v) =>
+                v.reportId === linkedReport.id && v.status === "current"
+                  ? { ...v, status: "superseded" }
+                  : v
+              ),
+            ];
+          }
+
           // Entregada → avisa al responsable del proyecto y al creador
           [project?.manager, task.createdBy].forEach((rid) => {
             const n = push(
@@ -157,6 +220,52 @@ export function DataProvider({ children }: { children: ReactNode }) {
             if (n) notifications.unshift(n);
           });
         } else if (task.status === "approved") {
+          // Aprobar → el informe queda "Aprobado" (la versión creada al entregar se sella)
+          const today = now.slice(0, 10);
+          const linkedReport = prev.reports.find((r) => r.taskId === task.id);
+
+          if (!linkedReport) {
+            // Defensivo: tarea aprobada sin entrega registrada → informe v1.0 aprobado
+            const subs = nextTask.submissions ?? [];
+            const latest = subs[subs.length - 1];
+            const files = (latest?.attachments ?? task.attachments ?? []).map((a) => ({ ...a }));
+            const repId = newId("rep");
+            reports = [
+              {
+                id: repId,
+                title: task.title,
+                project: task.project,
+                responsible: task.assignee,
+                status: "approved",
+                version: "1.0",
+                updatedAt: today,
+                reviewStatus: "approved",
+                taskId: task.id,
+              },
+              ...prev.reports,
+            ];
+            reportVersions = [
+              {
+                id: newId("rv"), reportId: repId, version: "1.0", date: today,
+                author: task.assignee || actor, status: "current",
+                notes: "Entrega aprobada", files,
+              },
+              ...prev.reportVersions,
+            ];
+          } else {
+            reports = prev.reports.map((r) =>
+              r.id === linkedReport.id
+                ? { ...r, updatedAt: today, status: "approved", reviewStatus: "approved" }
+                : r
+            );
+            // Las revisiones pendientes del informe quedan atendidas
+            reportReviews = prev.reportReviews.map((r) =>
+              r.reportId === linkedReport.id && r.status === "pending"
+                ? { ...r, status: "addressed" }
+                : r
+            );
+          }
+
           const n = push(
             task.assignee,
             "Tu tarea fue aprobada",
@@ -164,6 +273,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
           );
           if (n) notifications.unshift(n);
         } else if (task.status === "returned") {
+          // La última observación del revisor queda como evento de devolución
+          const lastNote = [...task.comments].reverse().find((c) => c.userId === actor);
+          history.push({
+            id: newId("h"), taskId: task.id, userId: actor, type: "returned",
+            text: lastNote?.text ?? "Devuelta para corrección", date: now,
+          });
+
+          // Si el informe ya existe, la devolución queda como revisión pendiente
+          const linkedReport = prev.reports.find((r) => r.taskId === task.id);
+          if (linkedReport) {
+            reportReviews = [
+              {
+                id: newId("rr"), reportId: linkedReport.id, date: now.slice(0, 10),
+                reviewer: actor,
+                observations: lastNote?.text ?? "Devuelta para corrección",
+                status: "pending",
+              },
+              ...prev.reportReviews,
+            ];
+          }
+
           const n = push(
             task.assignee,
             "Tu tarea fue devuelta para corrección",
@@ -173,12 +303,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const nextTask = { ...task, history };
       const tasks = existing
         ? prev.tasks.map((t) => (t.id === task.id ? nextTask : t))
         : [...prev.tasks, nextTask];
 
-      return { ...prev, tasks, notifications };
+      return { ...prev, tasks, notifications, reports, reportVersions, reportReviews };
     });
   }, []);
 

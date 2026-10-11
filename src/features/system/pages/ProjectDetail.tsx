@@ -479,6 +479,7 @@ function TabTareas({ tasks, projectId }: { tasks: any[]; projectId: string }) {
 function TabInformes({ reports, versions, reviews, projectId }: any) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [viewVersion, setViewVersion] = useState<any>(null);
   const { state } = useData();
   const access = useAccess();
   const selectedReport = reports.find((r: any) => r.id === selected);
@@ -513,7 +514,7 @@ function TabInformes({ reports, versions, reviews, projectId }: any) {
                       <div className="flex items-center gap-2 mb-1"><Badge status={v.status} size="sm" /><span className="text-xs text-slate-400">{v.date}</span></div>
                       <p className="text-xs text-slate-600">{v.notes}</p>
                     </div>
-                    <Button variant="ghost" size="sm">Ver</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setViewVersion(v)}>Ver</Button>
                   </div>
                 ))}
               </div>
@@ -532,6 +533,43 @@ function TabInformes({ reports, versions, reviews, projectId }: any) {
             </div>
           </div>
         </div>
+
+        <Modal isOpen={!!viewVersion} onClose={() => setViewVersion(null)} title={`Versión v${viewVersion?.version ?? ""}`}>
+          {viewVersion && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <Badge status={viewVersion.status} size="sm" />
+                <span className="text-xs text-slate-400">{viewVersion.date}</span>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Notas</p>
+                <p className="text-sm text-slate-600 leading-relaxed">{viewVersion.notes}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Elaborado por</p>
+                <Avatar userId={viewVersion.author} size="sm" showName />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">
+                  Archivos de la versión ({viewVersion.files?.length ?? 0})
+                </p>
+                {(viewVersion.files?.length ?? 0) > 0 ? (
+                  <ul className="space-y-1.5">
+                    {viewVersion.files.map((f: any) => (
+                      <li key={f.id} className="flex items-center gap-2 text-sm text-slate-600 bg-slate-50 rounded-lg px-3 py-2">
+                        <span className="text-[10px] font-bold text-sky-600 bg-sky-50 rounded px-1.5 py-0.5 shrink-0">{f.type}</span>
+                        <span className="truncate flex-1">{f.name}</span>
+                        <span className="text-[11px] text-slate-400 shrink-0">{f.size}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-400">Esta versión no tiene archivos registrados.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </Modal>
       </div>
     );
   }
