@@ -18,11 +18,17 @@ import { PERMISSIONS } from "@/features/system/security/permissions";
 //   u3  Especialista Demo         → ESPECIALISTA (equipo de campo)
 //   u10 Lucía Vega                → ARCHIVO
 // ------------------------------------------------------------
+// Usuarios de demostración. La contraseña es la misma para los cuatro y
+// coincide con la del seed del backend (server/prisma/seed.ts), de modo que
+// el texto que muestra esta pantalla es el que realmente valida la API.
+// El hash bcrypt vive únicamente en la base de datos; aquí está en claro
+// solo porque son datos de prueba.
+// ------------------------------------------------------------
 export const users: User[] = [
-  { id: "u1", name: "Gerencia Demo", email: "gerencia@srconsultores.com", password: "gerencia123", roleId: "role1", role: "Gerencia", avatar: "GD", status: "active", color: "#0EA5E9" },
-  { id: "u9", name: "Carla Domínguez", email: "gerencia.adm@srconsultores.com", password: "gerencia123", roleId: "role2", role: "Gerencia administrativa", avatar: "CD", status: "active", color: "#14B8A6" },
-  { id: "u3", name: "Especialista Demo", email: "especialista@srconsultores.com", password: "especial123", roleId: "role3", role: "Especialista", avatar: "ED", status: "active", color: "#8B5CF6" },
-  { id: "u10", name: "Lucía Vega", email: "archivo@srconsultores.com", password: "archivo123", roleId: "role4", role: "Archivo", avatar: "LV", status: "active", color: "#A855F7" },
+  { id: "u1", name: "Gerencia Demo", email: "gerencia@srconsultores.com", password: "12345", roleId: "role1", role: "Gerencia", avatar: "GD", status: "active", color: "#0EA5E9" },
+  { id: "u9", name: "Carla Domínguez", email: "gerencia.adm@srconsultores.com", password: "12345", roleId: "role2", role: "Gerencia administrative", avatar: "CD", status: "active", color: "#14B8A6" },
+  { id: "u3", name: "Especialista Demo", email: "especialista@srconsultores.com", password: "12345", roleId: "role3", role: "Especialista", avatar: "ED", status: "active", color: "#8B5CF6" },
+  { id: "u10", name: "Lucía Vega", email: "archivo@srconsultores.com", password: "12345", roleId: "role4", role: "Archivo", avatar: "LV", status: "active", color: "#A855F7" },
 ];
 
 // ------------------------------------------------------------

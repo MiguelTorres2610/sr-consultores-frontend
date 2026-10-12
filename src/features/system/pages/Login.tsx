@@ -5,6 +5,7 @@ import { useAuth } from "@/features/system/context/AuthContext";
 import { useData } from "@/features/system/context/DataContext";
 
 // Un usuario representativo por cada rol del sistema.
+// El botón solo rellena el formulario: la contraseña se valida contra el backend.
 const DEMO_EMAILS = [
   "gerencia@srconsultores.com",
   "gerencia.adm@srconsultores.com",
@@ -13,7 +14,7 @@ const DEMO_EMAILS = [
 ];
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, loginError } = useAuth();
   const { state } = useData();
   const { users, roles } = state;
   const [loading, setLoading] = useState(false);
@@ -25,12 +26,11 @@ export default function Login() {
     .filter((u) => DEMO_EMAILS.includes(u.email))
     .map((u) => ({ user: u, role: roles.find((r) => r.id === u.roleId) }));
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    setTimeout(() => {
-      login(selectedUser);
-    }, 600);
+    await login(email, password);
+    setLoading(false);
   }
 
   function handleDemoClick(userId: string) {
@@ -106,6 +106,19 @@ export default function Login() {
                   </span>
                 ) : "Ingresar al sistema"}
               </Button>
+
+              {loginError && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-100"
+                >
+                  <svg className="w-4 h-4 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <p className="text-sm text-red-700">{loginError}</p>
+                </motion.div>
+              )}
             </form>
 
             {/* Demo credentials */}
