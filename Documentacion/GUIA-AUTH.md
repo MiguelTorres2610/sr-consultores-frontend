@@ -2,7 +2,8 @@
 
 Cómo funciona el login del sistema SR Consultores. Explicado desde cero, sin dar por sabido nada.
 
-> **Estado**: paso 3 de 7 completo. La parte de bcrypt y JWT ya está instalada y configurada.
+> **Estado**: los 7 pasos completados y probados.
+> **Si estás perdido**, empezá por `COSAS-FALTANTES.md`.
 
 ---
 

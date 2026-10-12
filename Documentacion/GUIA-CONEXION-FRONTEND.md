@@ -1,6 +1,10 @@
 # Conexión Frontend ↔ Backend — El login real
 
-Cómo el frontend de React valida las credenciales contra el backend real, y por qué el resto de los datos sigue en el navegador.
+Cómo el frontend valida las credenciales contra el backend real, y por qué el resto de los datos sigue en el navegador.
+
+> **Dónde vive el código:** el frontend y el backend están en el **mismo repositorio** (`sr-consultores-backend`), un monorepo. El frontend en `src/`, la API en `server/`.
+>
+> **Si estás perdido**, empezá por `COSAS-FALTANTES.md`.
 
 ---
 
@@ -8,8 +12,8 @@ Cómo el frontend de React valida las credenciales contra el backend real, y por
 
 | | Antes | Ahora |
 |---|---|---|
-| Login | Fingido: un `setTimeout` de 600ms y listo | Real: `POST /auth/login` al backend |
-| Contraseña | No se validaba nada | `bcrypt.compare` contra el hash en PostgreSQL |
+| Login | Fingido: comparaba la contraseña contra `mockData` | Real: `POST /auth/login` al backend |
+| Contraseña | Se comparaba **en el navegador** | `bcrypt.compare` contra el hash en PostgreSQL |
 | Sesión | Solo en memoria (se perdía al recargar) | JWT en `localStorage` (sobrevive al refresh) |
 | Token | No existía | Firma JWT, 1 hora de duración |
 | Datos de negocio | `localStorage` | **Siguen en `localStorage`** |
@@ -63,7 +67,7 @@ Este es el recorrido de un inicio de sesión, de punta a punta:
     ✅ Entra a la aplicación
 ```
 
-**Los pasos 1-5 son reales.** El paso 6-7 es donde el frontend completa lo que la API no devuelve.
+**Los pasos 1-5 son reales.** Los pasos 6-7 son donde el frontend completa lo que la API no devuelve.
 
 ### Qué devuelve cada parte
 
@@ -96,13 +100,13 @@ Este es el recorrido de un inicio de sesión, de punta a punta:
 
 La pregunta obvia: si el backend devuelve el rol, ¿por qué el frontend guarda los permisos aparte?
 
-Porque **el backend todavía no tiene los permisos**. El modelo de autorización (qué puede hacer cada rol) está definido en el frontend:
+Porque **el backend todavía no tiene los permisos**. La matriz de autorización (qué puede hacer cada rol) está definida en el frontend:
 
 ```
 src/features/system/data/mockData.ts  →  roles[] con sus perms
 ```
 
-Cuando se implemente la autorización en el backend, esa tabla pasa a ser la fuente de verdad y el frontend dejará de mantenerla. Por ahora hay **una sola fuente**: el frontend.
+Cuando se implemente la autorización en el backend, esa matriz pasa a ser la fuente de verdad y el frontend dejará de mantenerla. Por ahora hay **una sola fuente**: el frontend.
 
 La traducción se hace por **email**, que es el único dato que existe igual en los dos lados.
 
@@ -113,6 +117,12 @@ La traducción se hace por **email**, que es el único dato que existe igual en 
 ### `services/api.ts` (nuevo)
 
 Cliente HTTP. Es el **único** archivo que sabe que existe una API.
+
+```typescript
+const API_BASE = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
+```
+
+**Por qué `import.meta.env`:** Vite solo expone al navegador las variables que empiezan por `VITE_`. Si algún día el backend cambia de puerto, se define `VITE_API_URL` en un `.env` y no hay que tocar el código. El `?? "http://localhost:3001"` es el valor por defecto.
 
 | Función | Qué hace |
 |---|---|
@@ -128,7 +138,7 @@ if (!response.ok) {
 }
 ```
 
-Y el `try/catch` alrededor del `fetch` es para otro caso: cuando **no hay conexión** (el backend está apagado). ahí sí `fetch` lanza.
+Y el `try/catch` alrededor del `fetch` es para otro caso: cuando **no hay conexión** (el backend está apagado). Ahí sí `fetch` lanza.
 
 ### `services/authService.ts` (nuevo)
 
@@ -178,19 +188,29 @@ useEffect(() => {
 
 | Antes | Ahora |
 |---|---|
-| `setTimeout(..., 600)` fingiendo | `await login(email, password)` real |
-| Sin manejo de errores | Muestra el mensaje del backend |
-| Botones de demo decorativos | Llenan el formulario y **autentican de verdad** |
+| `users.find(...)` + `user.password !== password` | `await login(email, password)` |
+| `setTimeout(..., 600)` fingiendo | Espera la respuesta real de la API |
+| Estado `error` propio | Usa `loginError` del contexto |
+
+**Antes**, la contraseña se comparaba contra el campo `password` de `mockData`, dentro del navegador. Eso significa que **cualquiera que abriera el código podía leer las contraseñas**. Ahora ese campo queda sin uso: la contraseña viaja al servidor y se compara contra el hash bcrypt en PostgreSQL.
 
 ### `data/mockData.ts` (modificado)
 
-Solo cambian las contraseñas a `12345`, para que coincidan con el seed. Los datos de estructura no se tocaron, así que no hizo falta subir el `SEED_VERSION`.
+El usuario de bootstrap `admin@srconsultores.com` fue reemplazado por los cuatro usuarios de demostración, que son los que crea el seed del backend.
+
+### `services/localStorageService.ts` (modificado)
+
+```typescript
+export const SEED_VERSION = "clean-1.1";  // antes "clean-1.0"
+```
+
+`ensureSeed()` compara la versión guardada con la del código. Si no coinciden, **descarta los datos viejos y vuelve a sembrar**. Sin este cambio, un navegador que ya tenía el `admin@` guardado nunca vería los cuatro usuarios nuevos.
 
 ---
 
 ## 5. LOS USUARIOS
 
-Los cuatro coinciden entre `mockData.ts` (frontend) y `seed.ts` (backend):
+Los cuatro coinciden entre `src/features/system/data/mockData.ts` (frontend) y `server/prisma/seed.ts` (backend):
 
 | Email | Contraseña | Rol | id local |
 |---|---|---|---|
@@ -200,6 +220,72 @@ Los cuatro coinciden entre `mockData.ts` (frontend) y `seed.ts` (backend):
 | `archivo@srconsultores.com` | `12345` | ARCHIVO | `u10` |
 
 **Si el backend reconoce un email que el frontend no tiene, el login muestra un error explicándolo.** Es el síntoma de que el seed y `mockData` se desincronizaron.
+
+---
+
+## 5-bis. CREDENCIALES Y DIRECCIONES
+
+Todo lo necesario para levantar y probar el sistema, en un solo lugar.
+
+### Usuarios del sistema
+
+| Email | Contraseña | Rol | Qué puede hacer |
+|---|---|---|---|
+| `gerencia@srconsultores.com` | `12345` | GERENCIA | Todo: proyectos, tareas, informes, aprobaciones |
+| `gerencia.adm@srconsultores.com` | `12345` | GERENCIA_ADM | Igual que Gerencia, más actas y ayudas de memoria |
+| `especialista@srconsultores.com` | `12345` | ESPECIALISTA | Solo los proyectos en los que participa y sus tareas |
+| `archivo@srconsultores.com` | `12345` | ARCHIVO | Bitácoras, actas y ayudas de memoria. No gestiona proyectos |
+
+Todos comparten la contraseña `12345`. Es el mismo valor que crea el seed del backend.
+
+### Base de datos (PostgreSQL)
+
+| | |
+|---|---|
+| Host | `localhost` |
+| Puerto | `5432` |
+| Base de datos | `sr_consultores` |
+| Usuario | `sr_user` |
+| Contraseña | `sr_password` |
+| Contenedor Docker | `sr_consultores_db` |
+
+Estos valores están en dos lugares y **deben coincidir**:
+- `server/.env` → `DATABASE_URL`
+- `docker-compose.yml` → las variables del servicio de PostgreSQL
+
+### API (backend)
+
+| | |
+|---|---|
+| URL base | `http://localhost:3001` |
+| Variable | `PORT` en `server/.env` |
+| Origen permitido | `http://localhost:8443` (`CORS_ORIGIN`) |
+
+| Endpoint | Método | Auth | Qué hace |
+|---|---|---|---|
+| `/auth/login` | POST | No | Recibe credenciales, devuelve token |
+| `/auth/me` | GET | Sí | Devuelve el usuario del token |
+| `/health` | GET | No | El proceso responde |
+| `/health/db` | GET | No | La base responde |
+
+### Frontend
+
+| | |
+|---|---|
+| URL | `http://localhost:8443` |
+| Puerto | `PORT` del entorno, o 8443 por defecto |
+| URL de la API | `import.meta.env.VITE_API_URL`, o `http://localhost:3001` |
+
+### Si cambiás la contraseña de la base
+
+PostgreSQL **solo aplica las credenciales la primera vez** que se crea el volumen. Si editás `docker-compose.yml`, la base sigue con la contraseña vieja:
+
+```powershell
+docker compose down -v
+docker compose up -d
+```
+
+Después hay que volver a correr la migración y el seed, porque el volumen se borra.
 
 ---
 
@@ -217,20 +303,26 @@ pnpm --filter server prisma:migrate --name init
 pnpm --filter server db:seed
 ```
 
-**3. Probar desde la línea de comandos** (sin abrir el navegador):
+**3. Levantar el frontend** (en otra terminal):
+```powershell
+cd C:\Users\guada\Desktop\sr-consultores-backend
+pnpm dev
+```
+
+**4. Probar desde la línea de comandos** (sin abrir el navegador):
 ```powershell
 '{"email":"gerencia@srconsultores.com","password":"12345"}' | Out-File -Encoding ascii g.json
 curl.exe -X POST http://localhost:3001/auth/login -H "Content-Type: application/json" --data-binary "@g.json"
 ```
 
-**4. En el navegador** (puerto 8443): entrar con cualquiera de los cuatro.
+**5. En el navegador** (puerto 8443): entrar con cualquiera de los cuatro.
 
 ### Checklist de pruebas
 
 | Prueba | Resultado esperado |
 |---|---|
 | Login con datos válidos | Entra, y el nombre viene de la base |
-| Password incorrecta | Error rojo: "Credenciales inválidas." |
+| Password incorrecta | Error: "Credenciales inválidas." |
 | Email inexistente | El mismo error que la password mala |
 | Recargar la página | La sesión sigue (token en localStorage) |
 | Los 4 roles | Cada uno entra con permisos distintos |
@@ -263,9 +355,9 @@ CORS_ORIGIN="http://localhost:8443"
 
 Si el Vite corre en otro puerto, hay que actualizar esa variable y **reiniciar el backend** (lee el `.env` al arrancar).
 
-### Error de TypeScript en `api.ts`
+### Veo el usuario `admin@` en vez de los cuatro
 
-`fetch` y `localStorage` son del navegador. TypeScript puede no conocerlos si falta la librería de tipos del DOM. Revisar que el `tsconfig` tenga `"lib": ["ES2022", "DOM"]`.
+El navegador tiene la semilla vieja guardada. Actualizá la página con **Ctrl+Shift+R** (recarga forzada) o borrá el `localStorage`.
 
 ### El login entra pero no carga ningún proyecto
 
@@ -281,7 +373,6 @@ Es lo esperado: los datos de negocio todavía están en `localStorage` y el back
 | Migrar los datos a la base | Hoy viven en `localStorage` |
 | Autorización por rol | El token dice el rol, pero nadie lo chequea |
 | Registro de usuarios | No hay forma de crear uno nuevo |
-| `switchUser` real | Ahora cambia de usuario sin contraseña (solo pruebas) |
 
 ---
 
@@ -290,11 +381,9 @@ Es lo esperado: los datos de negocio todavía están en `localStorage` y el back
 Si algo falla y se quiere dejar el frontend como estaba:
 
 ```powershell
-cd C:\Users\guada\Desktop\SRConsultores_Website
+cd C:\Users\guada\Desktop\sr-consultores-backend
 git checkout src/features/system/
 ```
-
-Y en el backend, volver el seed a los datos anteriores también es un `git checkout`.
 
 ---
 
@@ -306,6 +395,7 @@ Y en el backend, volver el seed a los datos anteriores también es un `git check
 | **`response.ok`** | Indica si el servidor respondió con éxito (200-299) |
 | **CORS** | Regla del navegador que decide si una página puede llamar a otro servidor |
 | **`localStorage`** | Almacenamiento del navegador que sobrevive al cierre de la pestaña |
-| **Deserializar** | Convertir la respuesta del servidor (texto JSON) en objetos de JavaScript |
+| **`import.meta.env`** | Variables de entorno que Vite expone al navegador (empiezan por `VITE_`) |
+| **`SEED_VERSION`** | Versión de la semilla. Si cambia, los datos viejos se descartan |
 | **Desincronización** | Cuando dos partes del sistema tienen datos distintos (seed vs mockData) |
 | **`state.users`** | La lista de usuarios del frontend, con sus avatares y permisos |

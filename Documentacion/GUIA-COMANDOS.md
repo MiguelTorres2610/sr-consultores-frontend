@@ -3,6 +3,8 @@
 Todos los comandos que usamos en el backend SR Consultores, explicados en español.
 
 > **Todos los comandos se ejecutan desde la raíz del proyecto**: `C:\Users\guada\Desktop\sr-consultores-backend`
+>
+> **Si estás perdido**, empezá por `COSAS-FALTANTES.md`.
 
 ---
 

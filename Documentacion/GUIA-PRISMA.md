@@ -2,6 +2,8 @@
 
 Todo lo que necesitas saber para escribir y entender el `schema.prisma`. En español, sin tecnicismos innecesarios.
 
+> **Si estás perdido**, empezá por `COSAS-FALTANTES.md`.
+
 ---
 
 ## 1. SÍMBOLOS DE PRISMA (la @ y sus amigos)
