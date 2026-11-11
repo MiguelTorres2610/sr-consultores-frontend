@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import Badge from "@/features/system/components/ui/Badge";
@@ -9,7 +9,9 @@ import TimeBar, { calcTimeProgress } from "@/features/system/components/ui/TimeB
 import ProgressBar from "@/features/system/components/ui/ProgressBar";
 import Avatar, { AvatarGroup } from "@/features/system/components/ui/Avatar";
 import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation";
-import { projects as initialProjects, tasks, reports, documents, logEntries, minutes, meetings, fieldVisits, emails, users, reportVersions, reportReviews } from "@/features/system/data/mockData";
+import { projects as initialProjects, tasks, documents, logEntries, minutes, meetings, fieldVisits, emails, users } from "@/features/system/data/mockData";
+import { listReports, getReport, createReport, sendToReview, approveReport, createReview, createReportVersion, type Report } from "@/features/system/services/reports";
+import { getCurrentUser } from "@/features/system/services/auth";
 
 const TABS = ["Resumen", "Tareas", "Informes", "Documentos", "Archivos generales", "Bitácoras", "Actas", "Reuniones", "Visitas", "Correos"];
 const inputCls = "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400";
@@ -340,14 +342,110 @@ function TabTareas({ tasks }: any) {
 }
 
 // --- TAB INFORMES ---
-function TabInformes({ reports, versions, reviews }: any) {
-  const [selected, setSelected] = useState<string | null>(null);
+function TabInformes({ projectId }: { projectId: string }) {
+  const [reports, setReports] = useState<Report[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<Report | null>(null);
   const [showModal, setShowModal] = useState(false);
-  const selectedReport = reports.find((r: any) => r.id === selected);
+  const [showActionModal, setShowActionModal] = useState(false);
+  const [actionType, setActionType] = useState<"enviar-revision" | "aprobar" | "crear-version" | null>(null);
+  const [actionReportId, setActionReportId] = useState<number | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [newVersionNumber, setNewVersionNumber] = useState("");
+  const [newVersionComments, setNewVersionComments] = useState("");
 
-  if (selected && selectedReport) {
-    const rVersions = versions.filter((v: any) => v.reportId === selected);
-    const rReviews = reviews.filter((v: any) => v.reportId === selected);
+  const user = getCurrentUser();
+  const isAdmin = user?.role === "Administrador";
+  const isGerente = user?.role === "Gerente de Proyecto";
+  const canApprove = isAdmin;
+  const canReview = isAdmin || isGerente;
+  const canCreate = isAdmin || isGerente;
+
+  const loadReports = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await listReports({ proyectoId: Number(projectId) });
+      setReports(data);
+    } catch (err) {
+      console.error("Error cargando informes:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+
+  const handleCreateReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle) return;
+    try {
+      await createReport({ nombre: newTitle, proyectoId: Number(projectId), responsableId: Number(user?.id) || 0 });
+      setShowModal(false);
+      setNewTitle("");
+      await loadReports();
+    } catch (err) {
+      console.error("Error creando informe:", err);
+      alert("No se pudo crear el informe.");
+    }
+  };
+
+  const handleSendToReview = async () => {
+    if (!actionReportId) return;
+    try {
+      await sendToReview(actionReportId);
+      setShowActionModal(false);
+      setActionReportId(null);
+      setActionType(null);
+      await loadReports();
+    } catch (err) {
+      console.error("Error enviando a revisión:", err);
+      alert("No se pudo enviar a revisión.");
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!actionReportId) return;
+    try {
+      await approveReport(actionReportId);
+      setShowActionModal(false);
+      setActionReportId(null);
+      setActionType(null);
+      await loadReports();
+    } catch (err) {
+      console.error("Error aprobando:", err);
+      alert("No se pudo aprobar el informe.");
+    }
+  };
+
+  const handleCreateVersion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actionReportId || !newVersionNumber) return;
+    try {
+      await createReportVersion({
+        informeId: actionReportId,
+        numeroVersion: newVersionNumber,
+        comentarios: newVersionComments || undefined,
+        autorId: Number(user?.id) || 0,
+      });
+      setShowActionModal(false);
+      setActionReportId(null);
+      setActionType(null);
+      setNewVersionNumber("");
+      setNewVersionComments("");
+      await loadReports();
+    } catch (err) {
+      console.error("Error creando versión:", err);
+      alert("No se pudo crear la versión.");
+    }
+  };
+
+  if (loading) {
+    return <div className="py-12 text-center text-sm text-slate-500">Cargando informes...</div>;
+  }
+
+  if (selected) {
     return (
       <div>
         <button onClick={() => setSelected(null)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors">
@@ -357,65 +455,87 @@ function TabInformes({ reports, versions, reviews }: any) {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div>
             <div className="bg-white rounded-xl border border-slate-100 p-5 mb-5">
-              <h3 className="font-bold text-slate-800 mb-2">{selectedReport.title}</h3>
+              <h3 className="font-bold text-slate-800 mb-2">{selected.nombre}</h3>
               <div className="flex items-center gap-3 mt-2">
-                <Badge status={selectedReport.status} />
-                <span className="text-xs text-slate-400">Versión {selectedReport.version}</span>
-                <Avatar userId={selectedReport.responsible} size="xs" showName />
+                <Badge status={selected.status} />
+                <span className="text-xs text-slate-400">Versión {selected.version}</span>
+                <Avatar userId={selected.responsable.id} size="xs" showName />
               </div>
             </div>
             <div className="bg-white rounded-xl border border-slate-100 p-5">
               <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de versiones</h3>
               <div className="space-y-3">
-                {rVersions.map((v: any) => (
+                {selected.versiones?.map((v) => (
                   <div key={v.id} className="flex items-start gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
-                    <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs font-mono font-bold text-slate-600">{v.version}</div>
+                    <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs font-mono font-bold text-slate-600">{v.numeroVersion}</div>
                     <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1"><Badge status={v.status} size="sm" /><span className="text-xs text-slate-400">{v.date}</span></div>
-                      <p className="text-xs text-slate-600">{v.notes}</p>
+                      <div className="flex items-center gap-2 mb-1"><Badge status={v.status} size="sm" /><span className="text-xs text-slate-400">{v.fechaMovimiento}</span></div>
+                      <p className="text-xs text-slate-600">{v.comentarios || ""}</p>
                     </div>
                     <Button variant="ghost" size="sm">Ver</Button>
                   </div>
                 ))}
               </div>
             </div>
-          </div>
-          <div className="bg-white rounded-xl border border-slate-100 p-5">
-            <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de revisiones</h3>
-            <div className="space-y-4">
-              {rReviews.map((r: any) => (
-                <div key={r.id} className="p-4 rounded-lg border border-slate-100 bg-slate-50">
-                  <div className="flex items-center justify-between mb-2"><Avatar userId={r.reviewer} size="sm" showName /><Badge status={r.status} size="sm" /></div>
-                  <p className="text-xs text-slate-500 mb-1">{r.date}</p>
-                  <p className="text-sm text-slate-700 leading-relaxed">{r.observations}</p>
-                </div>
-              ))}
+            <div className="bg-white rounded-xl border border-slate-100 p-5">
+              <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de revisiones</h3>
+              <div className="space-y-4">
+                {selected.revisiones?.map((r) => (
+                  <div key={r.id} className="p-4 rounded-lg border border-slate-100 bg-slate-50">
+                    <div className="flex items-center justify-between mb-2"><Avatar userId={r.revisorId} size="sm" showName /><Badge status={r.status} size="sm" /></div>
+                    <p className="text-xs text-slate-500 mb-1">{r.fechaRevision}</p>
+                    <p className="text-sm text-slate-700 leading-relaxed">{r.observaciones || ""}</p>
+                  </div>
+                ))}
+                {selected.revisiones?.length === 0 && <p className="text-xs text-slate-400">Sin revisiones registradas.</p>}
+              </div>
             </div>
           </div>
+          <div className="mt-6 flex gap-2">
+            {selected.status === "borrador" && canReview && (
+              <Button onClick={() => { setActionType("enviar-revision"); setActionReportId(selected.id); setShowActionModal(true); }}>
+                Enviar a revisión
+              </Button>
+            )}
+            {selected.status === "en_revision" && canApprove && (
+              <Button onClick={() => { setActionType("aprobar"); setActionReportId(selected.id); setShowActionModal(true); }}>
+                Aprobar informe
+              </Button>
+            )}
+            {canCreate && (
+              <Button onClick={() => { setActionType("crear-version"); setActionReportId(selected.id); setShowActionModal(true); }}>
+                Nueva versión
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
-    );
+      );
+    }
   }
 
   return (
     <div>
       <div className="flex justify-between items-center mb-4">
         <h3 className="font-semibold text-slate-700">Informes del proyecto</h3>
-        <Button size="sm" onClick={() => setShowModal(true)}>Nuevo informe</Button>
+        {canCreate && (
+          <Button size="sm" onClick={() => setShowModal(true)}>
+            Nuevo informe
+          </Button>
+        )}
       </div>
       <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
         <table className="w-full">
           <thead className="border-b border-slate-100 bg-slate-50"><tr>{["Informe","Responsable","Versión","Estado","Revisión","Actualizado",""].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-50">
-            {reports.map((r: any) => (
+            {reports.map((r) => (
               <tr key={r.id} className="hover:bg-slate-50/50 transition-colors">
-                <td className={tdCls}><span className="font-medium">{r.title}</span></td>
-                <td className={tdCls}><Avatar userId={r.responsible} size="xs" showName /></td>
-                <td className={`${tdCls} font-mono text-xs`}>v{r.version}</td>
+                <td className={tdCls}><span className="font-medium">{r.nombre}</span></td>
+                <td className={tdCls}><Avatar userId={r.responsable.id} size="xs" showName /></td>
+                <td className={`${tdCls} font-mono text-xs`}>{r.versiones?.[0]?.numeroVersion || "—"}</td>
                 <td className={tdCls}><Badge status={r.status} size="sm" /></td>
-                <td className={tdCls}><Badge status={r.reviewStatus} size="sm" /></td>
-                <td className={`${tdCls} text-slate-400`}>{r.updatedAt}</td>
-                <td className={tdCls}><Button variant="ghost" size="sm" onClick={() => setSelected(r.id)}>Ver detalle</Button></td>
+                <td className={tdCls}><Badge status={r.revisiones?.[0]?.status || "—"} size="sm" /></td>
+                <td className={`${tdCls} text-slate-400`}>{new Date().toLocaleDateString()}</td>
+                <td className={tdCls}><Button variant="ghost" size="sm" onClick={() => setSelected(r)}>Ver detalle</Button></td>
               </tr>
             ))}
           </tbody>
@@ -423,11 +543,31 @@ function TabInformes({ reports, versions, reviews }: any) {
         {reports.length === 0 && <div className="py-12 text-center text-sm text-slate-400">No hay informes registrados.</div>}
       </div>
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nuevo informe">
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setShowModal(false); }}>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Título</label><input className={inputCls} /></div>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label><select className={inputCls}>{users.map((u) => <option key={u.id}>{u.name}</option>)}</select></div>
+        <form className="space-y-4" onSubmit={handleCreateReport}>
+          <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Título</label><input className={inputCls} placeholder="Nombre del informe" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} /></div>
           <div className="flex justify-end gap-3 pt-2"><Button variant="secondary" onClick={() => setShowModal(false)}>Cancelar</Button><Button type="submit">Crear</Button></div>
         </form>
+      </Modal>
+      <Modal isOpen={showActionModal} onClose={() => setShowActionModal(false)} title={actionType === "enviar-revision" ? "Enviar a revisión" : actionType === "aprobar" ? "Aprobar informe" : "Nueva versión"}>
+        {actionType === "enviar-revision" && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">¿Enviar este informe a revisión?</p>
+            <div className="flex justify-end gap-3 pt-2"><Button variant="secondary" onClick={() => setShowActionModal(false)}>Cancelar</Button><Button onClick={handleSendToReview}>Enviar</Button></div>
+          </div>
+        )}
+        {actionType === "aprobar" && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">¿Aprobar este informe?</p>
+            <div className="flex justify-end gap-3 pt-2"><Button variant="secondary" onClick={() => setShowActionModal(false)}>Cancelar</Button><Button onClick={handleApprove}>Aprobar</Button></div>
+          </div>
+        )}
+        {actionType === "crear-version" && (
+          <form className="space-y-4" onSubmit={handleCreateVersion}>
+            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Número de versión</label><input className={inputCls} placeholder="Ej: 2.0" value={newVersionNumber} onChange={(e) => setNewVersionNumber(e.target.value)} /></div>
+            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Comentarios</label><textarea className={inputCls} rows={2} value={newVersionComments} onChange={(e) => setNewVersionComments(e.target.value)} /></div>
+            <div className="flex justify-end gap-3 pt-2"><Button variant="secondary" onClick={() => setShowActionModal(false)}>Cancelar</Button><Button type="submit">Crear versión</Button></div>
+          </form>
+        )}
       </Modal>
     </div>
   );
