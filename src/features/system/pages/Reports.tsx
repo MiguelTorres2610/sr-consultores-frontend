@@ -14,6 +14,8 @@ import {
   attendReview,
   createReportVersion,
   type Report,
+  type ReportVersion,
+  type ReportReview,
 } from "@/features/system/services/reports";
 import { getCurrentUser } from "@/features/system/services/auth";
 
@@ -38,6 +40,9 @@ export default function Reports() {
   const [newVersionNumber, setNewVersionNumber] = useState("");
   const [newVersionComments, setNewVersionComments] = useState("");
   const [reviewObservations, setReviewObservations] = useState("");
+  const [reportData, setReportData] = useState<(Report & { versiones: ReportVersion[]; revisiones: ReportReview[] }) | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<Error | null>(null);
 
   const user = getCurrentUser();
   const isAdmin = user?.role === "Administrador";
@@ -61,6 +66,29 @@ export default function Reports() {
   useEffect(() => {
     loadReports();
   }, [loadReports]);
+
+  useEffect(() => {
+    if (selected) {
+      const loadReport = async () => {
+        setReportLoading(true);
+        setReportError(null);
+        try {
+          const data = await getReport(selected.id);
+          setReportData(data);
+        } catch (err) {
+          console.error("Error cargando detalle:", err);
+          setReportError(err as Error);
+          setReportData(null);
+        } finally {
+          setReportLoading(false);
+        }
+      };
+      loadReport();
+    } else {
+      setReportData(null);
+      setReportError(null);
+    }
+  }, [selected]);
 
   const handleCreateReport = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,104 +195,106 @@ export default function Reports() {
     return ms;
   });
 
-  if (selected) {
-    try {
-      const reportData = await getReport(selected.id);
-      return (
-        <div className="p-6 max-w-5xl mx-auto">
-          <button onClick={() => setSelected(null)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors">
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
-            Informes
-          </button>
-          <div className="bg-white rounded-xl border border-slate-100 p-6 mb-6">
-            <div className="flex items-start justify-between">
-              <div>
-                <h1 className="text-xl font-bold text-slate-800 mb-2">{reportData.nombre}</h1>
-                <div className="flex items-center gap-3">
-                  <Badge status={reportData.status} />
-                  <span className="text-xs text-slate-400">Versión {reportData.version}</span>
-                  <span className="text-xs text-slate-400">{reportData.versiones?.[0]?.fechaMovimiento || ""}</span>
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="text-xs text-slate-400 mb-1">Proyecto</p>
-                <p className="text-sm font-medium text-slate-700">{reportData.proyecto?.nombre}</p>
-                <div className="mt-2"><Avatar userId={reportData.responsable.id} size="sm" showName /></div>
-              </div>
-            </div>
-          </div>
+  if (selected && reportLoading) {
+    return <div className="p-6">Cargando informe...</div>;
+  }
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white rounded-xl border border-slate-100 p-5">
-              <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de versiones</h3>
-              <div className="space-y-3">
-                {reportData.versiones?.map((v) => (
-                  <motion.div
-                    key={v.id}
-                    initial={{ opacity: 0, x: -8 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="flex items-start gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100"
-                  >
-                    <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs font-mono font-bold text-slate-700">v{v.numeroVersion}</div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <Badge status={v.status} size="sm" />
-                        <span className="text-xs text-slate-400">{v.fechaMovimiento}</span>
-                      </div>
-                      <p className="text-xs text-slate-600 mb-1">{v.comentarios || ""}</p>
-                      <p className="text-[10px] text-slate-400">{v.autor?.nombre}</p>
-                    </div>
-                    <Button variant="secondary" size="sm">Ver versión</Button>
-                  </motion.div>
-                ))}
-              </div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-100 p-5">
-              <h3 className="font-semibold text-slate-700 mb-4 text-sm">Revisiones</h3>
-              <div className="space-y-4">
-                {reportData.revisiones?.map((r) => (
-                  <div key={r.id} className="p-4 rounded-lg border border-slate-100">
-                    <div className="flex items-center justify-between mb-2">
-                      <Avatar userId={r.revisorId} size="sm" showName />
-                      <Badge status={r.status} size="sm" />
-                    </div>
-                    <p className="text-[10px] text-slate-400 mb-2">{r.fechaRevision}</p>
-                    <p className="text-sm text-slate-600 leading-relaxed">{r.observaciones || ""}</p>
-                  </div>
-                ))}
-                {reportData.revisiones?.length === 0 && <p className="text-xs text-slate-400">Sin revisiones registradas.</p>}
-              </div>
-            </div>
-          </div>
+  if (selected && reportError) {
+    return <div className="p-6">Error cargando el informe.</div>;
+  }
 
-          <div className="mt-6 flex gap-2">
-            {reportData.status === "borrador" && canReview && (
-              <Button onClick={() => { setActionType("enviar-revision"); setActionReportId(selected.id); setShowActionModal(true); }}>
-                Enviar a revisión
-              </Button>
-            )}
-            {reportData.status === "en_revision" && canApprove && (
-              <Button onClick={() => { setActionType("aprobar"); setActionReportId(selected.id); setShowActionModal(true); }}>
-                Aprobar informe
-              </Button>
-            )}
-            {reportData.status === "aprobado" && canCreate && (
-              <Button onClick={() => { setActionType("crear-version"); setActionReportId(selected.id); setShowActionModal(true); }}>
-                Nueva versión
-              </Button>
-            )}
-            {reportData.status === "en_revision" && (
-              <Button onClick={() => { setActionType("crear-version"); setActionReportId(selected.id); setShowActionModal(true); }}>
-                Nueva versión
-              </Button>
-            )}
+  if (selected && reportData) {
+    return (
+      <div className="p-6 max-w-5xl mx-auto">
+        <button onClick={() => setSelected(null)} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+          Informes
+        </button>
+        <div className="bg-white rounded-xl border border-slate-100 p-6 mb-6">
+          <div className="flex items-start justify-between">
+            <div>
+              <h1 className="text-xl font-bold text-slate-800 mb-2">{reportData.nombre}</h1>
+              <div className="flex items-center gap-3">
+                <Badge status={reportData.status} />
+                <span className="text-xs text-slate-400">Versión {reportData.version}</span>
+                <span className="text-xs text-slate-400">{reportData.versiones?.[0]?.fechaMovimiento || ""}</span>
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-slate-400 mb-1">Proyecto</p>
+              <p className="text-sm font-medium text-slate-700">{reportData.proyecto?.nombre}</p>
+              <div className="mt-2"><Avatar userId={String(reportData.responsable.id)} size="sm" showName /></div>
+            </div>
           </div>
         </div>
-      );
-    } catch (err) {
-      console.error("Error cargando detalle:", err);
-      return <div className="p-6">Error cargando el informe.</div>;
-    }
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de versiones</h3>
+            <div className="space-y-3">
+              {reportData.versiones?.map((v) => (
+                <motion.div
+                  key={v.id}
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  className="flex items-start gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100"
+                >
+                  <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs font-mono font-bold text-slate-700">v{v.numeroVersion}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Badge status={v.status} size="sm" />
+                      <span className="text-xs text-slate-400">{v.fechaMovimiento}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 mb-1">{v.comentarios || ""}</p>
+                    <p className="text-[10px] text-slate-400">{v.autor?.nombre}</p>
+                  </div>
+                  <Button variant="secondary" size="sm">Ver versión</Button>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-100 p-5">
+            <h3 className="font-semibold text-slate-700 mb-4 text-sm">Revisiones</h3>
+            <div className="space-y-4">
+              {reportData.revisiones?.map((r) => (
+                <div key={r.id} className="p-4 rounded-lg border border-slate-100">
+                  <div className="flex items-center justify-between mb-2">
+                    <Avatar userId={String(r.revisorId)} size="sm" showName />
+                    <Badge status={r.status} size="sm" />
+                  </div>
+                  <p className="text-[10px] text-slate-400 mb-2">{r.fechaRevision}</p>
+                  <p className="text-sm text-slate-600 leading-relaxed">{r.observaciones || ""}</p>
+                </div>
+              ))}
+              {reportData.revisiones?.length === 0 && <p className="text-xs text-slate-400">Sin revisiones registradas.</p>}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 flex gap-2">
+          {reportData.status === "borrador" && canReview && (
+            <Button onClick={() => { setActionType("enviar-revision"); setActionReportId(selected.id); setShowActionModal(true); }}>
+              Enviar a revisión
+            </Button>
+          )}
+          {reportData.status === "en_revision" && canApprove && (
+            <Button onClick={() => { setActionType("aprobar"); setActionReportId(selected.id); setShowActionModal(true); }}>
+              Aprobar informe
+            </Button>
+          )}
+          {reportData.status === "aprobado" && canCreate && (
+            <Button onClick={() => { setActionType("crear-version"); setActionReportId(selected.id); setShowActionModal(true); }}>
+              Nueva versión
+            </Button>
+          )}
+          {reportData.status === "en_revision" && (
+            <Button onClick={() => { setActionType("crear-version"); setActionReportId(selected.id); setShowActionModal(true); }}>
+              Nueva versión
+            </Button>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (

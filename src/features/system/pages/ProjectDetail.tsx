@@ -509,9 +509,9 @@ function TabInformes({ projectId }: { projectId: string }) {
             )}
           </div>
         </div>
+      </div>
       );
     }
-  }
 
   return (
     <div>
