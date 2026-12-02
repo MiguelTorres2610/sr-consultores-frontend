@@ -20,6 +20,12 @@ export function removeAuthToken(): void {
   localStorage.removeItem("sr_token");
 }
 
+export function logout(): void {
+  removeAuthToken();
+  if (typeof localStorage === "undefined") return;
+  localStorage.removeItem("sr_user");
+}
+
 export function getCurrentUser(): { id: string; name: string; email: string; role: string } | null {
   if (typeof localStorage === "undefined") return null;
   const raw = localStorage.getItem("sr_user");

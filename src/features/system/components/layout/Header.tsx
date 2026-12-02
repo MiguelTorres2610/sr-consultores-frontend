@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { logout } from "@/features/system/services/auth";
 
 const pageNames: Record<string, string> = {
   dashboard: "Inicio",
@@ -25,7 +26,13 @@ const pageNames: Record<string, string> = {
 export default function Header() {
   const [showNotifs, setShowNotifs] = useState(false);
   const [showUser, setShowUser] = useState(false);
+  const navigate = useNavigate();
   const location = useLocation();
+
+  function handleLogout() {
+    logout();
+    navigate("/login");
+  }
 
   const pathSegment = location.pathname.split("/").filter(Boolean).pop() || "dashboard";
   const pageName = pageNames[pathSegment] || pathSegment;
@@ -116,9 +123,13 @@ export default function Header() {
               {[
                 { label: "Mi perfil", icon: "👤" },
                 { label: "Configuración", icon: "⚙️" },
-                { label: "Cerrar sesión", icon: "🚪" },
+                { label: "Cerrar sesión", icon: "🚪", onClick: handleLogout },
               ].map((item) => (
-                <button key={item.label} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+                <button
+                  key={item.label}
+                  onClick={item.onClick}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50 transition-colors"
+                >
                   <span>{item.icon}</span>
                   {item.label}
                 </button>
