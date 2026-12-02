@@ -31,7 +31,7 @@ export default function Header() {
 
   function handleLogout() {
     logout();
-    navigate("/login");
+    navigate("/");
   }
 
   const pathSegment = location.pathname.split("/").filter(Boolean).pop() || "dashboard";
