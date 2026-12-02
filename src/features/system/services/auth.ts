@@ -1,3 +1,10 @@
+import { apiPost } from "./api";
+
+export async function login(email: string, password: string): Promise<{ token: string; user: { id: string; name: string; email: string; role: string } }> {
+  const res = await apiPost("/auth/login", { email, password });
+  return res;
+}
+
 export function getAuthToken(): string | null {
   if (typeof localStorage === "undefined") return null;
   return localStorage.getItem("sr_token");

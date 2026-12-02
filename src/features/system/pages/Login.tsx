@@ -2,6 +2,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import Button from "@/features/system/components/ui/Button";
 import { useNavigate } from "react-router-dom";
+import { login, setAuthToken, setCurrentUser } from "@/features/system/services/auth";
 
 interface LoginProps {
   onLogin: () => void;
@@ -9,15 +10,25 @@ interface LoginProps {
 
 export default function Login({ onLogin }: LoginProps) {
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [email, setEmail] = useState("carlos@srconsultores.com");
+  const [password, setPassword] = useState("password123");
   const navigate = useNavigate();
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    setTimeout(() => {
+    setError(null);
+    try {
+      const { token, user } = await login(email, password);
+      setAuthToken(token);
+      setCurrentUser(user);
       onLogin();
-      navigate("/app/dashboard");
-    }, 1200);
+      navigate("/app");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al iniciar sesión");
+      setLoading(false);
+    }
   }
 
   return (
@@ -53,12 +64,18 @@ export default function Login({ onLogin }: LoginProps) {
               <h2 className="text-2xl font-bold text-slate-800 mb-1">Iniciar sesión</h2>
               <p className="text-slate-500 text-sm">Ingresa tus credenciales para continuar</p>
             </div>
+            {error && (
+              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-100 text-sm text-red-700">
+                {error}
+              </div>
+            )}
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">Correo electrónico</label>
                 <input
                   type="email"
-                  defaultValue="carlos@srconsultores.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   className="w-full px-4 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 bg-slate-50 transition-all"
                 />
               </div>
@@ -66,7 +83,8 @@ export default function Login({ onLogin }: LoginProps) {
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">Contraseña</label>
                 <input
                   type="password"
-                  defaultValue="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-4 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 bg-slate-50 transition-all"
                 />
               </div>
