@@ -51,3 +51,8 @@ export async function apiPatch(path: string, body: any): Promise<any> {
   });
   return res.json();
 }
+
+export async function apiDelete(path: string): Promise<any> {
+  const res = await apiRequest(path, { method: "DELETE" });
+  return res.json();
+}

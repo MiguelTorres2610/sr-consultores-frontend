@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import Badge from "@/features/system/components/ui/Badge";
@@ -8,7 +8,16 @@ import WizardModal from "@/features/system/components/ui/WizardModal";
 import ProgressBar from "@/features/system/components/ui/ProgressBar";
 import TimeBar, { calcTimeProgress } from "@/features/system/components/ui/TimeBar";
 import Avatar from "@/features/system/components/ui/Avatar";
-import { tasks, projects, users } from "@/features/system/data/mockData";
+import { projects, users } from "@/features/system/data/mockData";
+import {
+  listTasks,
+  getTask,
+  createTask,
+  updateTask,
+  deleteTask,
+  restoreTask,
+  type Task,
+} from "@/features/system/services/tasks";
 import { useWizardValidation } from "@/features/system/components/ui/useWizardValidation";
 
 const thCls = "px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider";
@@ -25,6 +34,51 @@ const STATUS_COLORS: Record<string, string> = {
   review: "#8B5CF6", finished: "#16A34A", overdue: "#DC2626"
 };
 
+// Mapeo API (español) → UI (inglés)
+const STATUS_API_TO_UI: Record<string, string> = {
+  asignada: "assigned",
+  activa: "active_task",
+  en_progreso: "in_progress",
+  en_revision: "review",
+  finalizada: "finished",
+};
+const STATUS_UI_TO_API: Record<string, string> = {
+  assigned: "asignada",
+  active_task: "activa",
+  in_progress: "en_progreso",
+  review: "en_revision",
+  finished: "finalizada",
+};
+const PRIORITY_API_TO_UI: Record<string, string> = {
+  critica: "critical",
+  alta: "high",
+  media: "medium",
+  baja: "low",
+};
+const PRIORITY_UI_TO_API: Record<string, string> = {
+  critical: "critica",
+  high: "alta",
+  medium: "media",
+  low: "baja",
+};
+
+type UITask = Task & {
+  progress: number;
+  startDate: string;
+  dueDate: string;
+  comment?: string;
+};
+
+function toUITask(t: Task): UITask {
+  return {
+    ...t,
+    progress: 0,
+    startDate: "",
+    dueDate: t.fechaLimite || "",
+    comment: "",
+  };
+}
+
 export default function Tasks() {
   const { id: taskIdParam } = useParams<{ id: string }>();
   const [view, setView] = useState<"list" | "kanban">("list");
@@ -32,22 +86,64 @@ export default function Tasks() {
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterPriority, setFilterPriority] = useState("all");
   const [showModal, setShowModal] = useState(false);
+  const [editTaskId, setEditTaskId] = useState<number | null>(null);
   const [taskId, setTaskId] = useState(taskIdParam || "");
+  const [tasks, setTasks] = useState<UITask[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
+  // Carga de tareas al montar y al cambiar filtros de proyecto/estado (conectado al filtrado de la API)
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const apiFilters: { proyectoId?: number; status?: string } = {};
+    if (filterProject !== "all") {
+      const pid = Number(filterProject);
+      if (!Number.isNaN(pid)) apiFilters.proyectoId = pid;
+    }
+    if (filterStatus !== "all" && filterStatus !== "overdue") {
+      apiFilters.status = STATUS_UI_TO_API[filterStatus] || filterStatus;
+    }
+    listTasks(apiFilters)
+      .then((data) => {
+        if (!cancelled) {
+          setTasks(data.map(toUITask));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || "Error cargando tareas");
+          setTasks([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [filterProject, filterStatus]);
+
+  // Filtrado adicional por prioridad y overdue (cliente, ya que la API no los expone como filtro directo)
   const filtered = tasks.filter((t) => {
-    const mp = filterProject === "all" || t.project === filterProject;
-    const ms = filterStatus === "all" || t.status === filterStatus;
-    const mpr = filterPriority === "all" || t.priority === filterPriority;
+    const mp = filterProject === "all" || String(t.proyectoId) === filterProject;
+    const ms = filterStatus === "all"
+      || STATUS_API_TO_UI[t.status] === filterStatus
+      || (filterStatus === "overdue" && t.status !== "finalizada");
+    const mpr = filterPriority === "all" || PRIORITY_API_TO_UI[t.priority] === filterPriority;
     return mp && ms && mpr;
   });
 
-  const activeColumns = ALL_STATUSES.filter((c) => tasks.some((t) => t.status === c));
+  const activeColumns = ALL_STATUSES.filter((c) => filtered.some((t) => {
+    if (c === "overdue") return STATUS_API_TO_UI[t.status] !== "finished";
+    return STATUS_API_TO_UI[t.status] === c;
+  }));
 
+  // Vista de detalle de tarea
   if (taskId) {
-    const task = tasks.find((t) => t.id === taskId);
+    const task = tasks.find((t) => String(t.id) === taskId);
     if (task) {
-      const project = projects.find((p) => p.id === task.project);
-      const tp = calcTimeProgress(task.startDate, task.dueDate, task.status === "finished");
+      const project = projects.find((p) => String(p.id) === String(task.proyectoId));
+      const tp = calcTimeProgress(task.startDate, task.dueDate, task.status === "finalizada");
       return (
         <div className="p-6 max-w-4xl mx-auto">
           <button onClick={() => setTaskId("")} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-500 mb-5 transition-colors">
@@ -58,10 +154,10 @@ export default function Tasks() {
             <div className="lg:col-span-2 space-y-5">
               <div className="bg-white rounded-xl border border-slate-100 p-6">
                 <div className="flex items-start justify-between mb-4">
-                  <h1 className="text-lg font-bold text-slate-800">{task.title}</h1>
-                  <Badge status={task.status} />
+                  <h1 className="text-lg font-bold text-slate-800">{task.titulo}</h1>
+                  <Badge status={STATUS_API_TO_UI[task.status] || task.status} />
                 </div>
-                <p className="text-sm text-slate-600 leading-relaxed mb-5">{task.description}</p>
+                <p className="text-sm text-slate-600 leading-relaxed mb-5">{task.descripcion || ""}</p>
                 <div className="mb-5">
                   <div className="flex justify-between text-xs text-slate-500 mb-2">
                     <span>Progreso</span><span className="font-bold text-slate-700">{task.progress}%</span>
@@ -70,7 +166,7 @@ export default function Tasks() {
                 </div>
                 <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Tiempo restante</p>
-                  <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "finished"} />
+                  <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "finalizada"} />
                   <div className="flex justify-between text-xs text-slate-400 mt-2">
                     <span>Inicio: {task.startDate}</span>
                     <span>Límite: {task.dueDate}</span>
@@ -82,17 +178,31 @@ export default function Tasks() {
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" /></svg>
                       Comentario para el especialista
                     </p>
-                    <p className="text-sm text-amber-800 leading-relaxed">{(task as any).comment}</p>
+                    <p className="text-sm text-amber-800 leading-relaxed">{task.comment}</p>
                   </div>
                 )}
+              </div>
+              <div className="bg-white rounded-xl border border-slate-100 p-5">
+                <h3 className="font-semibold text-slate-700 mb-4 text-sm">Acciones</h3>
+                <div className="space-y-3">
+                  <Button onClick={() => setEditTaskId(task.id)}>Editar tarea</Button>
+                  <Button variant="danger" onClick={() => {
+                    if (window.confirm("¿Eliminar esta tarea?")) {
+                      deleteTask(task.id)
+                        .then(() => {
+                          setTaskId("");
+                          setTasks((prev) => prev.filter((t) => t.id !== task.id));
+                        })
+                        .catch((err) => setError(err.message));
+                    }
+                  }}>Eliminar tarea</Button>
+                </div>
               </div>
               <div className="bg-white rounded-xl border border-slate-100 p-5">
                 <h3 className="font-semibold text-slate-700 mb-4 text-sm">Historial de actividad</h3>
                 <div className="space-y-4">
                   {[
-                    { text: "Tarea creada y asignada", user: "u1", time: task.startDate },
-                    { text: "Estado actualizado: Activa", user: task.assignee, time: task.startDate },
-                    { text: "Progreso actualizado al " + task.progress + "%", user: task.assignee, time: "2026-09-06" },
+                    { text: "Tarea creada y asignada", user: String(task.responsableId || ""), time: task.startDate },
                   ].map((a, i) => (
                     <div key={i} className="flex items-start gap-3">
                       <Avatar userId={a.user} size="sm" />
@@ -110,12 +220,12 @@ export default function Tasks() {
                 <h3 className="font-semibold text-slate-700 mb-4 text-sm">Detalles</h3>
                 <dl className="space-y-3 text-sm">
                   {[
-                    ["Proyecto", project?.name],
-                    ["Responsable", <Avatar key="av" userId={task.assignee} showName />],
-                    ["Prioridad", <Badge key="pr" status={task.priority} size="sm" />],
-                    ["Estado", <Badge key="st" status={task.status} size="sm" />],
-                    ["Fecha inicio", task.startDate],
-                    ["Fecha límite", task.dueDate],
+                    ["Proyecto", project?.name || "—"],
+                    ["Responsable", task.responsable?.nombre || <Avatar key="av" userId={String(task.responsableId || "")} showName />],
+                    ["Prioridad", <Badge key="pr" status={PRIORITY_API_TO_UI[task.priority] || task.priority} size="sm" />],
+                    ["Estado", <Badge key="st" status={STATUS_API_TO_UI[task.status] || task.status} size="sm" />],
+                    ["Fecha inicio", task.startDate || "—"],
+                    ["Fecha límite", task.dueDate || "—"],
                   ].map(([k, v]) => (
                     <div key={k as string} className="flex gap-2 items-center">
                       <dt className="text-slate-400 text-xs w-24 shrink-0">{k}</dt>
@@ -127,7 +237,7 @@ export default function Tasks() {
               <div className="bg-white rounded-xl border border-slate-100 p-5">
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Tiempo restante</p>
                 <p className="text-lg font-bold" style={{ color: tp.color }}>{tp.label}</p>
-                <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "finished"} size="sm" />
+                <TimeBar startDate={task.startDate} endDate={task.dueDate} completed={task.status === "finalizada"} size="sm" />
               </div>
             </div>
           </div>
@@ -138,11 +248,19 @@ export default function Tasks() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-5">
+      {error && (
+        <div className="bg-red-50 border border-red-100 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">
+          {error}
+        </div>
+      )}
+      {loading && !tasks.length && (
+        <div className="text-slate-500 text-sm py-4">Cargando tareas...</div>
+      )}
       <div className="flex flex-wrap gap-3 items-center justify-between">
         <div className="flex flex-wrap gap-2">
           <select value={filterProject} onChange={(e) => setFilterProject(e.target.value)} className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600">
             <option value="all">Todos los proyectos</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {projects.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
           </select>
           <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none text-slate-600">
             <option value="all">Todos los estados</option>
@@ -171,24 +289,24 @@ export default function Tasks() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {filtered.map((t, i) => {
-                const project = projects.find((p) => p.id === t.project);
-                const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finished");
+                const project = projects.find((p) => String(p.id) === String(t.proyectoId));
+                const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finalizada");
                 return (
                   <motion.tr
                     key={t.id}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1, transition: { delay: i * 0.03 } }}
-                    onClick={() => setTaskId(t.id)}
+                    onClick={() => setTaskId(String(t.id))}
                     className="hover:bg-slate-50/50 cursor-pointer transition-colors"
                   >
-                    <td className={tdCls}><span className="font-medium text-slate-800">{t.title}</span></td>
+                    <td className={tdCls}><span className="font-medium text-slate-800">{t.titulo}</span></td>
                     <td className={tdCls}><span className="text-slate-400 text-xs">{project?.name}</span></td>
-                    <td className={tdCls}><Avatar userId={t.assignee} size="xs" showName /></td>
-                    <td className={tdCls}><Badge status={t.priority} size="sm" /></td>
-                    <td className={tdCls}><Badge status={t.status} size="sm" /></td>
+                    <td className={tdCls}><Avatar userId={String(t.responsableId || "")} size="xs" showName /></td>
+                    <td className={tdCls}><Badge status={PRIORITY_API_TO_UI[t.priority] || t.priority} size="sm" /></td>
+                    <td className={tdCls}><Badge status={STATUS_API_TO_UI[t.status] || t.status} size="sm" /></td>
                     <td className={tdCls}>
                       <div className="min-w-[100px]">
-                        <TimeBar startDate={t.startDate} endDate={t.dueDate} completed={t.status === "finished"} size="sm" />
+                        <TimeBar startDate={t.startDate} endDate={t.dueDate} completed={t.status === "finalizada"} size="sm" />
                       </div>
                     </td>
                     <td className={`${tdCls} w-24`}><ProgressBar value={t.progress} size="sm" showLabel /></td>
@@ -201,7 +319,10 @@ export default function Tasks() {
       ) : (
         <div className="flex gap-4 overflow-x-auto pb-2">
           {activeColumns.map((col) => {
-            const colTasks = filtered.filter((t) => t.status === col);
+            const colTasks = filtered.filter((t) => {
+              if (col === "overdue") return STATUS_API_TO_UI[t.status] !== "finished";
+              return STATUS_API_TO_UI[t.status] === col;
+            });
             return (
               <div key={col} className="bg-slate-50 rounded-xl p-3 min-w-[200px]">
                 <div className="flex items-center gap-2 mb-3">
@@ -211,15 +332,15 @@ export default function Tasks() {
                 </div>
                 <div className="space-y-2">
                   {colTasks.map((t) => {
-                    const project = projects.find((p) => p.id === t.project);
-                    const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finished");
+                    const project = projects.find((p) => String(p.id) === String(t.proyectoId));
+                    const tp = calcTimeProgress(t.startDate, t.dueDate, t.status === "finalizada");
                     return (
-                      <div key={t.id} onClick={() => setTaskId(t.id)} className="bg-white rounded-lg border border-slate-100 p-3 shadow-sm cursor-pointer hover:shadow-md transition-shadow">
-                        <p className="text-xs font-medium text-slate-700 mb-1">{t.title}</p>
+                      <div key={t.id} onClick={() => setTaskId(String(t.id))} className="bg-white rounded-lg border border-slate-100 p-3 shadow-sm cursor-pointer hover:shadow-md transition-shadow">
+                        <p className="text-xs font-medium text-slate-700 mb-1">{t.titulo}</p>
                         <p className="text-[10px] text-slate-400 mb-2">{project?.name}</p>
                         <div className="flex items-center justify-between mb-2">
-                          <Badge status={t.priority} size="sm" />
-                          <Avatar userId={t.assignee} size="xs" />
+                          <Badge status={PRIORITY_API_TO_UI[t.priority] || t.priority} size="sm" />
+                          <Avatar userId={String(t.responsableId || "")} size="xs" />
                         </div>
                         <p className="text-[10px] font-medium mb-1" style={{ color: tp.color }}>{tp.label}</p>
                         <ProgressBar value={t.progress} size="sm" />
@@ -234,13 +355,16 @@ export default function Tasks() {
       )}
 
       {showModal && (
-        <TaskWizard onClose={() => setShowModal(false)} />
+        <TaskWizard onClose={() => setShowModal(false)} onTaskCreated={(t) => setTasks((prev) => [toUITask(t), ...prev])} />
+      )}
+      {editTaskId != null && (
+        <TaskEditWizard onClose={() => setEditTaskId(null)} taskId={editTaskId} onTaskUpdated={(t) => setTasks((prev) => prev.map((tt) => tt.id === t.id ? toUITask(t) : tt))} />
       )}
     </div>
   );
 }
 
-function TaskWizard({ onClose }: { onClose: () => void }) {
+function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCreated?: (t: Task) => void }) {
   const [step, setStep] = useState(0);
   const { validate, getFieldError, fieldCls } = useWizardValidation();
   const [form, setForm] = useState({
@@ -257,12 +381,26 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
 
   const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
 
-  function handleFinish() {
+  async function handleFinish() {
     if (!validate(form, {
       title: { required: true, label: "Título de la tarea" },
       project: { required: true, label: "Proyecto" },
     })) return;
-    onClose();
+    try {
+      const created = await createTask({
+        titulo: form.title,
+        descripcion: form.description || undefined,
+        fechaLimite: form.dueDate || undefined,
+        proyectoId: Number(form.project),
+        responsableId: form.assignee ? Number(form.assignee) : undefined,
+        priority: PRIORITY_UI_TO_API[form.priority] as Task["priority"],
+        status: STATUS_UI_TO_API[form.status] as Task["status"],
+      });
+      onTaskCreated?.(created);
+      onClose();
+    } catch (err) {
+      alert("Error al crear la tarea: " + (err as Error).message);
+    }
   }
 
   return (
@@ -323,7 +461,7 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
               className={fieldCls("project")}
             >
               {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+                <option key={p.id} value={String(p.id)}>{p.name}</option>
               ))}
             </select>
             {getFieldError("project") && (
@@ -336,11 +474,7 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
               {users.map((u) => (
                 <label
                   key={u.id}
-                  className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer border-2 transition-all ${
-                    form.assignee === u.id
-                      ? "border-sky-200 bg-sky-50"
-                      : "border-slate-100 hover:bg-slate-50"
-                  }`}
+                  className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer border-2 transition-all ${form.assignee === u.id ? "border-sky-200 bg-sky-50" : "border-slate-100 hover:bg-slate-50"}`}
                 >
                   <input
                     type="radio"
@@ -349,10 +483,7 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
                     onChange={() => set("assignee", u.id)}
                     className="accent-sky-500"
                   />
-                  <div
-                    className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center"
-                    style={{ background: u.color }}
-                  >
+                  <div className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center" style={{ background: u.color }}>
                     {u.avatar}
                   </div>
                   <div className="flex-1">
@@ -382,11 +513,7 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
                     key={opt.value}
                     type="button"
                     onClick={() => set("priority", opt.value)}
-                    className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium border-2 transition-all text-left ${
-                      form.priority === opt.value
-                        ? `${opt.color} ring-1 ring-current/20`
-                        : "border-slate-100 text-slate-500 hover:bg-slate-50"
-                    }`}
+                    className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium border-2 transition-all text-left ${form.priority === opt.value ? `${opt.color} ring-1 ring-current/20` : "border-slate-100 text-slate-500 hover:bg-slate-50"}`}
                   >
                     {opt.label}
                   </button>
@@ -445,9 +572,228 @@ function TaskWizard({ onClose }: { onClose: () => void }) {
             <p className="text-xs font-semibold text-sky-700 uppercase tracking-wide mb-2">Resumen de la tarea</p>
             <div className="space-y-1.5 text-sm">
               <p className="text-slate-700"><span className="text-slate-400">Título:</span> {form.title || "—"}</p>
-              <p className="text-slate-700"><span className="text-slate-400">Proyecto:</span> {projects.find((p) => p.id === form.project)?.name || "—"}</p>
+              <p className="text-slate-700"><span className="text-slate-400">Proyecto:</span> {projects.find((p) => String(p.id) === form.project)?.name || "—"}</p>
               <p className="text-slate-700"><span className="text-slate-400">Responsable:</span> {users.find((u) => u.id === form.assignee)?.name || "—"}</p>
               <p className="text-slate-700"><span className="text-slate-400">Prioridad:</span> {form.priority === "critical" ? "Crítica" : form.priority === "high" ? "Alta" : form.priority === "medium" ? "Media" : "Baja"}</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </WizardModal>
+  );
+}
+
+function TaskEditWizard({ onClose, taskId, onTaskUpdated }: { onClose: () => void; taskId: number; onTaskUpdated?: (t: Task) => void }) {
+  const [step, setStep] = useState(0);
+  const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    project: "",
+    assignee: "",
+    priority: "medium",
+    status: "assigned",
+    dueDate: "",
+    comment: "",
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    getTask(taskId)
+      .then((t) => {
+        if (!cancelled) {
+          setForm({
+            title: t.titulo,
+            description: t.descripcion || "",
+            project: String(t.proyectoId),
+            assignee: t.responsableId ? String(t.responsableId) : "",
+            priority: PRIORITY_API_TO_UI[t.priority] || "medium",
+            status: STATUS_API_TO_UI[t.status] || "assigned",
+            dueDate: t.fechaLimite || "",
+            comment: "",
+          });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          alert("Error al cargar la tarea: " + err.message);
+          onClose();
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [taskId]);
+
+  const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
+
+  async function handleFinish() {
+    if (!validate(form, {
+      title: { required: true, label: "Título de la tarea" },
+      project: { required: true, label: "Proyecto" },
+    })) return;
+    try {
+      const updated = await updateTask(taskId, {
+        titulo: form.title,
+        descripcion: form.description || undefined,
+        fechaLimite: form.dueDate || undefined,
+        proyectoId: Number(form.project),
+        responsableId: form.assignee ? Number(form.assignee) : undefined,
+        priority: PRIORITY_UI_TO_API[form.priority] as Task["priority"],
+        status: STATUS_UI_TO_API[form.status] as Task["status"],
+      });
+      onTaskUpdated?.(updated);
+      onClose();
+    } catch (err) {
+      alert("Error al actualizar la tarea: " + (err as Error).message);
+    }
+  }
+
+  if (loading) return <div className="p-4 text-slate-500 text-sm">Cargando tarea...</div>;
+
+  return (
+    <WizardModal
+      isOpen
+      onClose={onClose}
+      title="Editar tarea"
+      steps={[
+        { label: "Información básica" },
+        { label: "Asignación" },
+        { label: "Fechas y prioridad" },
+      ]}
+      currentStep={step}
+      onStepChange={setStep}
+      onFinish={handleFinish}
+      finishLabel="Guardar cambios"
+    >
+      {step === 0 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Título <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={form.title}
+              onChange={(e) => set("title", e.target.value)}
+              placeholder="Nombre de la tarea"
+              className={fieldCls("title")}
+            />
+            {getFieldError("title") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("title")}</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
+            <textarea
+              rows={4}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Describe brevemente el alcance y objetivo de esta tarea..."
+              className={fieldCls("description")}
+            />
+          </div>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Proyecto <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={form.project}
+              onChange={(e) => set("project", e.target.value)}
+              className={fieldCls("project")}
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={String(p.id)}>{p.name}</option>
+              ))}
+            </select>
+            {getFieldError("project") && (
+              <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label>
+            <div className="space-y-2">
+              {users.map((u) => (
+                <label
+                  key={u.id}
+                  className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer border-2 transition-all ${form.assignee === u.id ? "border-sky-200 bg-sky-50" : "border-slate-100 hover:bg-slate-50"}`}
+                >
+                  <input
+                    type="radio"
+                    name="assignee"
+                    checked={form.assignee === u.id}
+                    onChange={() => set("assignee", u.id)}
+                    className="accent-sky-500"
+                  />
+                  <div className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center" style={{ background: u.color }}>
+                    {u.avatar}
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-slate-700">{u.name}</p>
+                    <p className="text-xs text-slate-400">{u.role}</p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Prioridad</label>
+              <div className="space-y-2">
+                {[
+                  { value: "critical", label: "Crítica", color: "text-red-600 bg-red-50 border-red-200" },
+                  { value: "high", label: "Alta", color: "text-orange-600 bg-orange-50 border-orange-200" },
+                  { value: "medium", label: "Media", color: "text-sky-600 bg-sky-50 border-sky-200" },
+                  { value: "low", label: "Baja", color: "text-slate-600 bg-slate-50 border-slate-200" },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => set("priority", opt.value)}
+                    className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium border-2 transition-all text-left ${form.priority === opt.value ? `${opt.color} ring-1 ring-current/20` : "border-slate-100 text-slate-500 hover:bg-slate-50"}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Estado</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => set("status", e.target.value)}
+                  className={fieldCls("status")}
+                >
+                  <option value="assigned">Asignada</option>
+                  <option value="active_task">Activa</option>
+                  <option value="in_progress">En progreso</option>
+                  <option value="review">En revisión</option>
+                  <option value="finished">Finalizada</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha límite</label>
+                <input
+                  type="date"
+                  value={form.dueDate}
+                  onChange={(e) => set("dueDate", e.target.value)}
+                  className={fieldCls("dueDate")}
+                />
+              </div>
             </div>
           </div>
         </div>
