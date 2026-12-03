@@ -380,12 +380,36 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
   });
 
   const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
+  const [fechaInicioError, setFechaInicioError] = useState<string | null>(null);
+  const [fechaLimiteError, setFechaLimiteError] = useState<string | null>(null);
+
+  const validarFormulario = (): boolean => {
+    let valido = true;
+    if (!form.startDate) {
+      setFechaInicioError("La fecha de inicio es obligatoria");
+      valido = false;
+    } else {
+      setFechaInicioError(null);
+    }
+    if (!form.dueDate) {
+      setFechaLimiteError("La fecha de fin es obligatoria");
+      valido = false;
+    } else {
+      setFechaLimiteError(null);
+    }
+    if (form.startDate && form.dueDate && form.dueDate < form.startDate) {
+      setFechaLimiteError("La fecha de fin no puede ser anterior a la fecha de inicio");
+      valido = false;
+    }
+    return valido;
+  };
 
   async function handleFinish() {
     if (!validate(form, {
       title: { required: true, label: "Título de la tarea" },
       project: { required: true, label: "Proyecto" },
     })) return;
+    if (!validarFormulario()) return;
     try {
       const created = await createTask({
         titulo: form.title,
@@ -534,22 +558,32 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha de inicio</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Fecha de inicio <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="date"
                   value={form.startDate}
                   onChange={(e) => set("startDate", e.target.value)}
                   className={fieldCls("startDate")}
                 />
+                {fechaInicioError && (
+                  <span className="text-red-500 text-xs">{fechaInicioError}</span>
+                )}
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha límite</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Fecha límite <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="date"
                   value={form.dueDate}
                   onChange={(e) => set("dueDate", e.target.value)}
                   className={fieldCls("dueDate")}
                 />
+                {fechaLimiteError && (
+                  <span className="text-red-500 text-xs">{fechaLimiteError}</span>
+                )}
               </div>
             </div>
           </div>
