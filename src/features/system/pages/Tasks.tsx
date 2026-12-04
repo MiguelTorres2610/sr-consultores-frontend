@@ -380,35 +380,59 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
   });
 
   const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
+  const [tituloError, setTituloError] = useState<string | null>(null);
   const [fechaInicioError, setFechaInicioError] = useState<string | null>(null);
   const [fechaLimiteError, setFechaLimiteError] = useState<string | null>(null);
+  const [proyectoIdError, setProyectoIdError] = useState<string | null>(null);
+  const [responsableIdError, setResponsableIdError] = useState<string | null>(null);
 
   const validarFormulario = (): boolean => {
     let valido = true;
+
+    if (!form.title.trim()) {
+      setTituloError("El título es obligatorio");
+      valido = false;
+    } else {
+      setTituloError(null);
+    }
+
+    if (!form.project) {
+      setProyectoIdError("El proyecto es obligatorio");
+      valido = false;
+    } else {
+      setProyectoIdError(null);
+    }
+
+    if (!form.assignee) {
+      setResponsableIdError("El responsable es obligatorio");
+      valido = false;
+    } else {
+      setResponsableIdError(null);
+    }
+
     if (!form.startDate) {
       setFechaInicioError("La fecha de inicio es obligatoria");
       valido = false;
     } else {
       setFechaInicioError(null);
     }
+
     if (!form.dueDate) {
       setFechaLimiteError("La fecha de fin es obligatoria");
       valido = false;
     } else {
       setFechaLimiteError(null);
     }
+
     if (form.startDate && form.dueDate && form.dueDate < form.startDate) {
       setFechaLimiteError("La fecha de fin no puede ser anterior a la fecha de inicio");
       valido = false;
     }
+
     return valido;
   };
 
   async function handleFinish() {
-    if (!validate(form, {
-      title: { required: true, label: "Título de la tarea" },
-      project: { required: true, label: "Proyecto" },
-    })) return;
     if (!validarFormulario()) return;
     try {
       const created = await createTask({
@@ -459,6 +483,7 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
             {getFieldError("title") && (
               <p className="text-xs text-red-500 mt-1">{getFieldError("title")}</p>
             )}
+            {tituloError && <span className="text-red-500 text-xs mt-1 block">{tituloError}</span>}
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
@@ -491,9 +516,12 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
             {getFieldError("project") && (
               <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
             )}
+            {proyectoIdError && <span className="text-red-500 text-xs mt-1 block">{proyectoIdError}</span>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Responsable <span className="text-red-500">*</span>
+            </label>
             <div className="space-y-2">
               {users.map((u) => (
                 <label
@@ -517,6 +545,9 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
                 </label>
               ))}
             </div>
+            {responsableIdError && (
+              <span className="text-red-500 text-xs mt-1 block">{responsableIdError}</span>
+            )}
           </div>
         </div>
       )}
@@ -663,6 +694,9 @@ function TaskEditWizard({ onClose, taskId, onTaskUpdated }: { onClose: () => voi
   }, [taskId]);
 
   const set = (field: string, value: string) => setForm((prev) => ({ ...prev, [field]: value }));
+  const [tituloError, setTituloError] = useState<string | null>(null);
+  const [proyectoIdError, setProyectoIdError] = useState<string | null>(null);
+  const [responsableIdError, setResponsableIdError] = useState<string | null>(null);
 
   async function handleFinish() {
     if (!validate(form, {
@@ -719,6 +753,7 @@ function TaskEditWizard({ onClose, taskId, onTaskUpdated }: { onClose: () => voi
             {getFieldError("title") && (
               <p className="text-xs text-red-500 mt-1">{getFieldError("title")}</p>
             )}
+            {tituloError && <span className="text-red-500 text-xs mt-1 block">{tituloError}</span>}
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">Descripción</label>
@@ -751,9 +786,12 @@ function TaskEditWizard({ onClose, taskId, onTaskUpdated }: { onClose: () => voi
             {getFieldError("project") && (
               <p className="text-xs text-red-500 mt-1">{getFieldError("project")}</p>
             )}
+            {proyectoIdError && <span className="text-red-500 text-xs mt-1 block">{proyectoIdError}</span>}
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Responsable</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Responsable <span className="text-red-500">*</span>
+            </label>
             <div className="space-y-2">
               {users.map((u) => (
                 <label
@@ -777,6 +815,9 @@ function TaskEditWizard({ onClose, taskId, onTaskUpdated }: { onClose: () => voi
                 </label>
               ))}
             </div>
+            {responsableIdError && (
+              <span className="text-red-500 text-xs mt-1 block">{responsableIdError}</span>
+            )}
           </div>
         </div>
       )}
