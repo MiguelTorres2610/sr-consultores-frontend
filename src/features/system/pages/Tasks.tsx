@@ -366,7 +366,7 @@ export default function Tasks() {
 
 function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCreated?: (t: Task) => void }) {
   const [step, setStep] = useState(0);
-  const { validate, getFieldError, fieldCls } = useWizardValidation();
+  const { getFieldError, fieldCls } = useWizardValidation();
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -385,63 +385,76 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
   const [fechaLimiteError, setFechaLimiteError] = useState<string | null>(null);
   const [proyectoIdError, setProyectoIdError] = useState<string | null>(null);
   const [responsableIdError, setResponsableIdError] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
-  const validarFormulario = (): boolean => {
+  // Valida SOLO los campos del paso indicado
+  const validarPaso = (paso: number): boolean => {
     let valido = true;
-    setFormError(null);
 
-    if (!form.title.trim()) {
-      setTituloError("El título es obligatorio");
-      setFormError("El título es obligatorio");
-      valido = false;
-    } else {
-      setTituloError(null);
+    if (paso === 0) {
+      // Información básica: título
+      if (!form.title.trim()) {
+        setTituloError("El título es obligatorio");
+        valido = false;
+      } else {
+        setTituloError(null);
+      }
     }
 
-    if (!form.project) {
-      setProyectoIdError("El proyecto es obligatorio");
-      setFormError("El proyecto es obligatorio");
-      valido = false;
-    } else {
-      setProyectoIdError(null);
+    if (paso === 1) {
+      // Asignación: proyecto y responsable
+      if (!form.project) {
+        setProyectoIdError("El proyecto es obligatorio");
+        valido = false;
+      } else {
+        setProyectoIdError(null);
+      }
+
+      if (!form.assignee) {
+        setResponsableIdError("El responsable es obligatorio");
+        valido = false;
+      } else {
+        setResponsableIdError(null);
+      }
     }
 
-    if (!form.assignee) {
-      setResponsableIdError("El responsable es obligatorio");
-      setFormError("El responsable es obligatorio");
-      valido = false;
-    } else {
-      setResponsableIdError(null);
-    }
+    if (paso === 2) {
+      // Fechas: inicio, fin y coherencia entre ambas
+      if (!form.startDate) {
+        setFechaInicioError("La fecha de inicio es obligatoria");
+        valido = false;
+      } else {
+        setFechaInicioError(null);
+      }
 
-    if (!form.startDate) {
-      setFechaInicioError("La fecha de inicio es obligatoria");
-      setFormError("La fecha de inicio es obligatoria");
-      valido = false;
-    } else {
-      setFechaInicioError(null);
-    }
+      if (!form.dueDate) {
+        setFechaLimiteError("La fecha de fin es obligatoria");
+        valido = false;
+      } else {
+        setFechaLimiteError(null);
+      }
 
-    if (!form.dueDate) {
-      setFechaLimiteError("La fecha de fin es obligatoria");
-      setFormError("La fecha de fin es obligatoria");
-      valido = false;
-    } else {
-      setFechaLimiteError(null);
-    }
-
-    if (form.startDate && form.dueDate && form.dueDate < form.startDate) {
-      setFechaLimiteError("La fecha de fin no puede ser anterior a la fecha de inicio");
-      setFormError("La fecha de fin no puede ser anterior a la fecha de inicio");
-      valido = false;
+      if (form.startDate && form.dueDate && form.dueDate < form.startDate) {
+        setFechaLimiteError("La fecha de fin no puede ser anterior a la fecha de inicio");
+        valido = false;
+      }
     }
 
     return valido;
   };
 
+  // Avanza solo si el paso actual es válido; nunca avanza hacia atrás sin validar
+  const handleStepChange = (nextStep: number) => {
+    if (nextStep > step) {
+      if (!validarPaso(step)) return;
+    }
+    setStep(nextStep);
+  };
+
   async function handleFinish() {
-    if (!validarFormulario()) return;
+    const v0 = validarPaso(0);
+    const v1 = validarPaso(1);
+    const v2 = validarPaso(2);
+    if (!v0 || !v1 || !v2) return;
     try {
       const created = await createTask({
         titulo: form.title,
@@ -471,24 +484,10 @@ function TaskWizard({ onClose, onTaskCreated }: { onClose: () => void; onTaskCre
         { label: "Comentario" },
       ]}
       currentStep={step}
-      onStepChange={setStep}
+      onStepChange={handleStepChange}
       onFinish={handleFinish}
       finishLabel="Crear tarea"
     >
-      {formError && (
-        <div className="bg-red-50 border border-red-200 rounded-md p-4 mb-4">
-          <div className="flex">
-            <div className="flex-shrink-0">
-              <svg className="w-5 h-5 text-red-500" viewBox="0 0 20 20" fill="currentColor">
-                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 101-1v-3a1 1 0 00-1-1H9z" />
-              </svg>
-            </div>
-            <div className="ml-3">
-              <p className="text-sm font-medium text-red-700">{formError}</p>
-            </div>
-          </div>
-        </div>
-      )}
       {step === 0 && (
         <div className="space-y-4">
           <div>
